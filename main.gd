@@ -86,6 +86,25 @@ func _ready() -> void:
 	music_player.volume_db = -14.0
 	add_child(music_player)
 	_build_chaser()
+	var dust := GPUParticles3D.new()
+	dust.amount = 42
+	dust.lifetime = 0.55
+	dust.position = Vector3(0, 0.12, 0.45)
+	var dm := ParticleProcessMaterial.new()
+	dm.direction = Vector3(0, 0.45, 1)
+	dm.spread = 32.0
+	dm.initial_velocity_min = 1.2
+	dm.initial_velocity_max = 2.6
+	dm.gravity = Vector3(0, 0.6, 0)
+	dm.scale_min = 0.7
+	dm.scale_max = 1.6
+	dust.process_material = dm
+	var dust_mesh := SphereMesh.new()
+	dust_mesh.radius = 0.09
+	dust_mesh.height = 0.18
+	dust_mesh.material = _mat(Color(1, 0.95, 0.88, 0.75))
+	dust.draw_pass_1 = dust_mesh
+	player.add_child(dust)
 
 # ---------- utilidades ----------
 func _mat(color: Color, emission := 0.0) -> StandardMaterial3D:
@@ -622,6 +641,24 @@ func _build_ui() -> void:
 	again.add_theme_stylebox_override("pressed", play_style)
 	again.pressed.connect(_start_run)
 	gvbox.add_child(again)
+	var revive := Button.new()
+	revive.text = "REVIVER (1x)"
+	revive.custom_minimum_size = Vector2(380, 80)
+	revive.add_theme_font_size_override("font_size", 38)
+	revive.pressed.connect(func() -> void:
+		if revived:
+			return
+		revived = true
+		alive = true
+		invuln_t = 2.5
+		speed = 15.0
+		gameover.visible = false
+		pause_btn.visible = true
+		chaser_t = 3.0
+		chaser.visible = true
+		if not music_player.playing:
+			music_player.play())
+	gvbox.add_child(revive)
 	var back := Button.new()
 	back.text = "Personagens"
 	back.custom_minimum_size = Vector2(380, 72)
@@ -728,6 +765,18 @@ func _spawn_row() -> void:
 			node.position = Vector3(LANES[l], 0, -72)
 			add_child(node)
 			if kind == "barrier":
+				for cx in [-1.15, 1.15]:
+					var cone := MeshInstance3D.new()
+					var cm := CylinderMesh.new()
+					cm.top_radius = 0.05
+					cm.bottom_radius = 0.3
+					cm.height = 0.75
+					cone.mesh = cm
+					cone.material_override = _mat(Color(0.98, 0.45, 0.12))
+					cone.position = Vector3(cx, 0.38, 0.55)
+					cone.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+					node.add_child(cone)
+					_box(node, Vector3(0.42, 0.14, 0.42), Vector3(cx, 0.42, 0.55), Color.WHITE)
 				_box(node, Vector3(1.8, 0.8, 0.32), Vector3(0, 0.55, 0), Color(0.98, 0.52, 0.14))
 				for i in range(4):
 					_box(node, Vector3(0.3, 0.82, 0.34), Vector3(-0.66 + i * 0.44, 0.55, 0), Color.WHITE)
@@ -773,10 +822,12 @@ func _spawn_row() -> void:
 			items.append({node = pnode, kind = pk, lane = l, passed = false})
 		elif roll < 0.68:
 			var arc := rng.randf() < 0.35
-			for i in range(5):
+			var zig := rng.randf() < 0.3
+			for i in range(7 if zig else 5):
 				var node := Node3D.new()
 				var y := 0.95 + (sin(float(i) / 4.0 * PI) * 1.15 if arc else 0.0)
-				node.position = Vector3(LANES[l], y, -72 - i * 2.2)
+				var xoff := (0.55 if i % 2 == 0 else -0.55) if zig else 0.0
+				node.position = Vector3(LANES[l] + xoff, y, -72 - i * 2.0)
 				add_child(node)
 				var coin := MeshInstance3D.new()
 				var cyl := CylinderMesh.new()
