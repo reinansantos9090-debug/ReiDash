@@ -41,6 +41,21 @@ var touch_active := false
 var swipe_done := false
 var rng := RandomNumberGenerator.new()
 var cam: Camera3D
+var magnet_t := 0.0
+var shield := false
+var sneakers_t := 0.0
+var multi_t := 0.0
+var score := 0.0
+var stumble_cd := 0.0
+var invuln_t := 0.0
+var revived := false
+var input_buffer := ""
+var buffer_t := 0.0
+var shake := 0.0
+var bank := 0
+var sfx := {}
+var music_player: AudioStreamPlayer
+var scenario := 0
 
 func _ready() -> void:
 	rng.randomize()
@@ -50,12 +65,36 @@ func _ready() -> void:
 	_build_player()
 	_build_ui()
 	_apply_character()
+	for sname in ["coin", "jump", "slide", "crash", "power"]:
+		var p := AudioStreamPlayer.new()
+		p.stream = load("res://assets/sfx/%s.wav" % sname)
+		add_child(p)
+		sfx[sname] = p
+	music_player = AudioStreamPlayer.new()
+	var music: AudioStreamWAV = load("res://assets/sfx/music.wav")
+	music.loop_mode = AudioStreamWAV.LOOP_FORWARD
+	music.loop_end = music.data.size() / 2
+	music_player.stream = music
+	music_player.volume_db = -14.0
+	add_child(music_player)
 
 # ---------- utilidades ----------
 func _mat(color: Color, emission := 0.0) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
 	m.albedo_color = color
-	m.roughness = 0.65
+	m.roughness = 0.9
+	m.diffuse_mode = BaseMaterial3D.DIFFUSE_TOON
+	m.specular_mode = BaseMaterial3D.SPECULAR_TOON
+	m.rim_enabled = true
+	m.rim = 0.35
+	m.rim_tint = 0.6
+	var outline := StandardMaterial3D.new()
+	outline.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	outline.albedo_color = Color(0.09, 0.07, 0.14)
+	outline.cull_mode = BaseMaterial3D.CULL_FRONT
+	outline.grow_enabled = true
+	outline.grow_amount = 0.034
+	m.next_pass = outline
 	if emission > 0.0:
 		m.emission_enabled = true
 		m.emission = color
@@ -66,7 +105,9 @@ func _tex_mat(path: String, uv := Vector3(1, 1, 1)) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
 	m.albedo_texture = load(path)
 	m.uv1_scale = uv
-	m.roughness = 0.8
+	m.roughness = 0.9
+	m.diffuse_mode = BaseMaterial3D.DIFFUSE_TOON
+	m.specular_mode = BaseMaterial3D.SPECULAR_TOON
 	return m
 
 func _box(parent: Node3D, size: Vector3, pos: Vector3, color: Color, emission := 0.0) -> MeshInstance3D:
@@ -148,7 +189,7 @@ func _build_environment() -> void:
 	e.fog_density = 0.0022
 	e.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	e.glow_enabled = true
-	e.tonemap_exposure = 0.72
+	e.tonemap_exposure = 0.64
 	e.adjustment_enabled = true
 	e.adjustment_saturation = 1.5
 	e.adjustment_contrast = 1.14
@@ -534,7 +575,12 @@ func _build_ui() -> void:
 	_update_hud()
 
 func _update_hud() -> void:
-	hud.text = "Moedas: %d    %dm" % [coins, int(distance)]
+	var extra := ""
+	if shield: extra += "  ESCUDO"
+	if magnet_t > 0.0: extra += "  IMA %ds" % int(magnet_t)
+	if sneakers_t > 0.0: extra += "  TENIS %ds" % int(sneakers_t)
+	if multi_t > 0.0: extra += "  x2 %ds" % int(multi_t)
+	hud.text = "Moedas: %d   %dm   %d pts%s" % [coins, int(distance), int(score), extra]
 	hud.visible = started
 
 # ---------- jogo ----------
@@ -548,7 +594,17 @@ func _start_run() -> void:
 	speed = 15.0
 	distance = 0.0
 	coins = 0
+	score = 0.0
+	magnet_t = 0.0
+	shield = false
+	sneakers_t = 0.0
+	multi_t = 0.0
+	stumble_cd = 0.0
+	invuln_t = 0.0
+	revived = false
 	alive = true
+	if not music_player.playing:
+		music_player.play()
 	started = true
 	spawn_timer = 0.8
 	player.position = Vector3.ZERO
@@ -558,8 +614,33 @@ func _start_run() -> void:
 	gameover.visible = false
 	_update_hud()
 
+func _hit() -> void:
+	if invuln_t > 0.0:
+		return
+	if shield:
+		shield = false
+		invuln_t = 1.6
+		shake = 0.35
+		sfx.power.play()
+		Input.vibrate_handheld(80)
+		return
+	if stumble_cd <= 0.0:
+		stumble_cd = 6.0
+		invuln_t = 1.4
+		shake = 0.45
+		speed = maxf(speed * 0.55, 13.0)
+		sfx.crash.play()
+		Input.vibrate_handheld(120)
+		return
+	_die()
+
 func _die() -> void:
 	alive = false
+	shake = 0.8
+	sfx.crash.play()
+	Input.vibrate_handheld(250)
+	bank += coins
+	_save()
 	if int(distance) > best:
 		best = int(distance)
 		_save()
@@ -610,6 +691,16 @@ func _spawn_row() -> void:
 				_box(node, Vector3(1.9, 0.34, 0.9), Vector3(0, 1.95, 0), Color(0.98, 0.85, 0.25), 0.35)
 				_box(node, Vector3(1.2, 0.9, 0.06), Vector3(0, 1.05, 0.46), Color(0.35, 0.2, 0.6))
 			items.append({node = node, kind = kind, lane = l, passed = false})
+		elif l == free_lane and rng.randf() < 0.16:
+			var kinds := ["magnet", "shield", "sneakers", "multi"]
+			var pk: String = kinds[rng.randi() % kinds.size()]
+			var pnode := Node3D.new()
+			pnode.position = Vector3(LANES[l], 1.15, -72)
+			add_child(pnode)
+			var pcolors := {"magnet": Color(0.95, 0.25, 0.35), "shield": Color(0.25, 0.75, 0.98), "sneakers": Color(0.35, 0.9, 0.45), "multi": Color(0.98, 0.8, 0.2)}
+			_sphere(pnode, 0.52, Vector3.ZERO, pcolors[pk]).material_override = _mat(pcolors[pk], 0.9)
+			_sphere(pnode, 0.3, Vector3(0, 0, 0.38), Color.WHITE).material_override = _mat(Color.WHITE, 0.7)
+			items.append({node = pnode, kind = pk, lane = l, passed = false})
 		elif roll < 0.68:
 			var arc := rng.randf() < 0.35
 			for i in range(5):
@@ -660,9 +751,25 @@ func _process(delta: float) -> void:
 		return
 	speed = minf(speed + delta * 0.4, 36.0)
 	distance += speed * delta
+	score += speed * delta * (2.0 if multi_t > 0.0 else 1.0)
+	magnet_t = maxf(magnet_t - delta, 0.0)
+	sneakers_t = maxf(sneakers_t - delta, 0.0)
+	multi_t = maxf(multi_t - delta, 0.0)
+	stumble_cd = maxf(stumble_cd - delta, 0.0)
+	invuln_t = maxf(invuln_t - delta, 0.0)
+	buffer_t = maxf(buffer_t - delta, 0.0)
+	if buffer_t <= 0.0:
+		input_buffer = ""
+	cam.fov = lerpf(cam.fov, 66.0 + (speed - 15.0) * 0.55, minf(delta * 2.0, 1.0))
+	if shake > 0.0:
+		shake = maxf(shake - delta * 1.8, 0.0)
+		cam.position.y = 4.7 + rng.randf_range(-shake, shake) * 0.35
+	else:
+		cam.position.y = 4.7
+	player.visible = invuln_t <= 0.0 or int(invuln_t * 10.0) % 2 == 0
 	player.position.x = lerpf(player.position.x, LANES[lane], minf(delta * 17.0, 1.0))
 	if player.position.y > 0.0 or velocity_y > 0.0:
-		velocity_y -= GRAVITY * delta
+		velocity_y -= GRAVITY * (0.72 if velocity_y > 0.0 else 1.45) * delta
 		player.position.y = maxf(player.position.y + velocity_y * delta, 0.0)
 		if player.position.y == 0.0:
 			velocity_y = 0.0
@@ -680,28 +787,47 @@ func _process(delta: float) -> void:
 	var to_remove: Array = []
 	for item in items:
 		item.node.position.z += speed * delta
+		if item.kind == "coin" and magnet_t > 0.0 and item.node.position.z > -14.0:
+			item.node.position.x = lerpf(item.node.position.x, player.position.x, minf(delta * 7.0, 1.0))
+			item.node.position.y = lerpf(item.node.position.y, player.position.y + 1.0, minf(delta * 7.0, 1.0))
 		if item.kind == "coin":
 			item.node.rotation.y += delta * 4.5
 		var z: float = item.node.position.z
 		if item.kind == "car" and item.lane == lane and z > -0.7 and z < 5.2:
-			_die()
+			_hit()
 			return
 		if not item.passed and z > -0.7 and z < 0.7 and item.lane == lane:
 			if item.kind == "coin":
 				if absf(item.node.position.y - (player.position.y + 1.0)) < 1.25:
 					item.passed = true
 					coins += 1
+					score += 10.0
+					sfx.coin.pitch_scale = 1.0 + minf(coins % 12, 11) * 0.04
+					sfx.coin.play()
 					to_remove.append(item)
 			elif item.kind == "barrier":
 				if player.position.y < 0.8:
-					_die()
+					_hit()
 					return
 				item.passed = true
+			elif item.kind in ["magnet", "shield", "sneakers", "multi"]:
+				item.passed = true
+				to_remove.append(item)
+				sfx.power.play()
+				Input.vibrate_handheld(50)
+				match item.kind:
+					"magnet": magnet_t = 9.0
+					"shield": shield = true
+					"sneakers": sneakers_t = 9.0
+					"multi": multi_t = 12.0
 			elif item.kind == "block":
 				if sliding <= 0.0:
-					_die()
+					_hit()
 					return
 				item.passed = true
+		if not item.passed and z > 0.8 and item.kind in ["barrier", "block", "car"] and absf(LANES[item.lane] - player.position.x) < 2.6:
+			item.passed = true
+			score += 25.0
 		if z > 30.0:
 			to_remove.append(item)
 	for item in to_remove:
@@ -716,14 +842,16 @@ func _move(dir: int) -> void:
 func _jump() -> void:
 	if alive and player.position.y <= 0.08:
 		sliding = 0.0
-		velocity_y = JUMP_VELOCITY
+		velocity_y = JUMP_VELOCITY * (1.32 if sneakers_t > 0.0 else 1.0)
 		player.position.y = 0.02
+		sfx.jump.play()
 
 func _slide() -> void:
 	if alive:
 		if player.position.y > 0.1:
 			velocity_y = -24.0
 		sliding = 0.7
+		sfx.slide.play()
 
 func _handle_swipe(swipe: Vector2) -> void:
 	if not alive:
