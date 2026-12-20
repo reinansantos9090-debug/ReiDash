@@ -4,7 +4,7 @@ extends Node3D
 
 const LANES := [-2.2, 0.0, 2.2]
 const GRAVITY := 32.0
-const JUMP_VELOCITY := 12.0
+const JUMP_VELOCITY := 11.0 ## C1: era 12.0
 const CHARACTERS := [
 	{name = "Feliz", file = "play_raposa", color = Color(0.12, 0.55, 0.95)},
 	{name = "Filmando", file = "filmando", color = Color(0.92, 0.3, 0.45)},
@@ -207,21 +207,21 @@ var _outline_mat: StandardMaterial3D
 const SCENARIOS := [
 	{ # 0 dia
 		sky_top = Color(0.05, 0.36, 0.90), sky_horizon = Color(0.55, 0.82, 1.0),
-		fog = Color(0.55, 0.78, 1.0), fog_begin = 40.0, fog_end = 115.0,
+		fog = Color(0.55, 0.78, 1.0), fog_begin = 45.0, fog_end = 130.0,
 		sun_color = Color(1.0, 0.93, 0.80), sun_energy = 1.22,
-		ambient_color = Color(0.55, 0.68, 0.95), ambient_energy = 0.5,
+		ambient_color = Color(0.55, 0.68, 0.95), ambient_energy = 0.38,
 		saturation = 1.16, contrast = 1.07, brightness = 1.02, glow_threshold = 0.92,
 	},
 	{ # 1 por-do-sol
 		sky_top = Color(0.38, 0.30, 0.72), sky_horizon = Color(1.0, 0.58, 0.38),
-		fog = Color(0.98, 0.62, 0.48), fog_begin = 36.0, fog_end = 105.0,
+		fog = Color(0.98, 0.62, 0.48), fog_begin = 42.0, fog_end = 122.0,
 		sun_color = Color(1.0, 0.62, 0.38), sun_energy = 1.05,
 		ambient_color = Color(0.72, 0.55, 0.72), ambient_energy = 0.42,
 		saturation = 1.20, contrast = 1.08, brightness = 1.0, glow_threshold = 0.80,
 	},
 	{ # 2 noite
 		sky_top = Color(0.03, 0.05, 0.22), sky_horizon = Color(0.16, 0.20, 0.45),
-		fog = Color(0.14, 0.17, 0.38), fog_begin = 30.0, fog_end = 90.0,
+		fog = Color(0.14, 0.17, 0.38), fog_begin = 36.0, fog_end = 105.0,
 		sun_color = Color(0.65, 0.75, 1.0), sun_energy = 0.45,
 		ambient_color = Color(0.35, 0.42, 0.75), ambient_energy = 0.32,
 		saturation = 1.08, contrast = 1.10, brightness = 0.98, glow_threshold = 0.55,
@@ -230,6 +230,123 @@ const SCENARIOS := [
 var _scenario_tween: Tween
 var _mat_cache := {}
 var sun_ref: DirectionalLight3D
+
+const CHAR_LOOKS := [
+	{hair = Color(0.60, 0.73, 1.0), main = Color(0.10, 0.45, 0.92),
+		pack = Color(0.08, 0.32, 0.78), accent = Color(0.96, 0.45, 0.12),
+		pants = Color(0.16, 0.18, 0.30)}, # Feliz: azul gelo / azul / laranja raposa
+	{hair = Color(0.98, 0.80, 0.58), main = Color(0.90, 0.22, 0.38),
+		pack = Color(0.78, 0.16, 0.34), accent = Color(0.05, 0.65, 0.62),
+		pants = Color(0.20, 0.14, 0.24)}, # Filmando: creme / rosa-vermelho / teal
+	{hair = Color(0.72, 0.66, 1.0), main = Color(0.45, 0.24, 0.92),
+		pack = Color(0.34, 0.18, 0.66), accent = Color(0.88, 0.55, 0.06),
+		pants = Color(0.18, 0.16, 0.32)}, # Assistindo: lavanda / roxo / dourado
+	{hair = Color(0.98, 0.74, 0.52), main = Color(0.90, 0.42, 0.08),
+		pack = Color(0.72, 0.30, 0.06), accent = Color(0.15, 0.55, 0.95),
+		pants = Color(0.22, 0.16, 0.20)}, # Divertido: pessego / laranja / azul
+	{hair = Color(0.52, 0.88, 0.74), main = Color(0.05, 0.62, 0.55),
+		pack = Color(0.04, 0.42, 0.40), accent = Color(0.97, 0.32, 0.26),
+		pants = Color(0.14, 0.20, 0.24)}, # Estiloso: menta / teal / coral
+	{hair = Color(0.98, 0.72, 0.86), main = Color(0.92, 0.26, 0.58),
+		pack = Color(0.78, 0.30, 0.54), accent = Color(0.36, 0.20, 0.80),
+		pants = Color(0.22, 0.16, 0.30)}, # Sonhando: rosa claro / rosa / violeta
+]
+
+# A7: segmentos proporcionais ao tamanho na tela.
+# tier 0 = massa grande (cabeca/cabelo/tronco), 1 = membro, 2 = peca pequena.
+const _CH_SPHERE_SEG := [[20, 14], [14, 10], [10, 7]] # [radial, rings]
+const _CH_CAPSULE_SEG := [[16, 6], [12, 4], [10, 3]] # [radial, rings]
+const _CH_CONE_SEG := [14, 12, 10] # radial
+const _CH_TORUS_SEG := [[24, 8], [20, 8], [16, 6]] # [rings, ring_segments]
+const _CH_OUTLINE := 0.02 # A2: grow menor que os 0,024 atuais
+
+# Material do personagem: outline SO se pedido (A2). Reusa o cache _mat
+# com outline=0 p/ pecas sem contorno (chave separada, sem mutar nada).
+const CAM_MENU_POS := Vector3(0, 4.7, 7.4)
+const CAM_MENU_TARGET := Vector3(0, 1.0, -10.0)
+const CAM_GAME_POS := Vector3(0, 7.0, 11.7)
+const CAM_GAME_TARGET := Vector3(0, 0.55, -9.3)
+const CAM_FOV_BASE := 62.0
+const CAM_FOV_MAX := 70.0
+const FACADE_X := 5.2          # frente do predio encostada na calcada
+const SLOT_LEN := 6.0
+# Hierarquia de valor (B3): rua media (road_v3, V~0.45), laterais mais
+# escuras e saturadas (V 0.44-0.66, S 0.65-0.85 ja com a luz do jogo),
+# obstaculo = maior contraste (ver _obstacle_face). Nada de pastel claro.
+const BUILDING_PALETTE := [
+	Color(0.58, 0.20, 0.30), Color(0.10, 0.30, 0.62), Color(0.08, 0.42, 0.30),
+	Color(0.66, 0.38, 0.08), Color(0.34, 0.20, 0.60), Color(0.06, 0.44, 0.48),
+	Color(0.62, 0.24, 0.44), Color(0.52, 0.16, 0.20),
+]
+const SHOP_PALETTE := [
+	Color(0.85, 0.18, 0.28), Color(0.05, 0.55, 0.62), Color(0.92, 0.48, 0.08),
+	Color(0.42, 0.26, 0.85), Color(0.08, 0.38, 0.88), Color(0.88, 0.32, 0.58),
+]
+const TRIM_COL := Color(0.80, 0.76, 0.70)
+const SAKURA_SHADE := Color(0.72, 0.32, 0.50)
+const SAKURA_MID := Color(0.90, 0.48, 0.64)
+const SAKURA_TOP := Color(0.97, 0.68, 0.80)
+const OBSTACLE_RED := Color(0.92, 0.14, 0.28)
+const OBSTACLE_NAVY := Color(0.08, 0.09, 0.22)
+var _cam_blend := 0.0          # 0 = menu, 1 = corrida
+var _coin_mesh: ArrayMesh      # moeda fundida, compartilhada (1 draw)
+var _poster_i := 0
+
+# ---------- 1) camera + ambiente (B2/B3/B5) ----------
+# Chamar no fim de _build_environment, depois de montar e/sky_mat/sun e
+# antes de add_child(env). Substitui os valores de sol/ceu/nevoa/cor.
+const GRAVITY_UP_MULT := 0.85 ## C1: era 0.72 embutido no _process
+const GRAVITY_DOWN_MULT := 2.05 ## C1: era 1.45; ajustado p/ fechar 0,665 s
+const SLIDE_TIME := 0.55 ## C2: era 0.7 embutido no _slide
+const LANE_ROLL_MAX := 0.42 ## C3: era clamp 0.3 embutido no _animate_player
+const LANE_YAW_MAX := 0.45 ## C3: era clamp 0.4
+const CAM_FOLLOW_X := 0.40 ## C3: era 0.5 embutido no _process
+const RUN_RATE_BASE := 11.2 ## C4: rad/s a speed=15 (= 3,57 passos/s)
+const RUN_RATE_PER_SPEED := 0.18 ## C4: crescimento por un/s acima de 15
+const RUN_RATE_MAX := 14.45 ## C4: teto rad/s (= 4,60 passos/s; era 17,08)
+const LAND_SQUASH := 0.13 ## C5: era 0.2 no rig + 0.16 no player (duplo!)
+const AIR_STRETCH_MAX := 0.06 ## C5: era 0.09
+const SECONDARY_AMP := 0.70 ## C7: amplitude do secundário −30%
+const SWIPE_THRESHOLD := 26.0 ## px de viewport (720 de largura): dispara no drag
+const SWIPE_DIAGONAL_MAX := 44.0 ## diagonal ambígua espera até aqui p/ decidir
+const SWIPE_AXIS_RATIO := 1.15 ## eixo dominante precisa vencer por 15%
+const TAP_JUMP := true ## toque curto = pulo (compatibilidade; ver resumo)
+const TAP_MAX_TIME := 0.25 ## s; segurar e soltar não pula
+const INPUT_BUFFER_TIME := 0.18 ## s de buffer do pulo antes de pousar
+const LANE_CHANGE_TIME := 0.20 ## s p/ trocar de faixa (ease-out cúbico)
+
+
+## ----------------------------------------------------------------------------
+## BLOCO 2 — VARIÁVEIS NOVAS
+## Adicionar logo depois da linha 196 do main.gd (`var anim_t := 0.0`).
+## `anim_land` (linha 193) deixa de ser usado; pode ficar declarado (inofensivo)
+## ou ser removido junto com os resets dele. `land_squash` (linha 70) também
+## deixa de ser usado — ver Bloco 4 (era o segundo squash, somando ~33%).
+## ----------------------------------------------------------------------------
+var anim_roll := 0.0 ## roll suavizado da troca de faixa (C3)
+var anim_lane_b := 0.0 ## intensidade suavizada da troca de faixa 0..1 (C3)
+var anim_land_t := 9.0 ## tempo desde o pouso; envelope de squash (C5)
+var anim_stumble_t := 9.0 ## tempo desde o tropeço; pose de tropeço (C6/C8)
+var anim_stumble_dur := 0.55 ## duração da pose (0.55 tropeço / 0.32 escudo)
+var anim_slide_recover_t := 9.0 ## overshoot de recuperação do deslize (C2)
+var anim_was_sliding := false
+var lane_from_x := 0.0 ## easing da troca de faixa (Bloco 7)
+var lane_t := 1.0 ## progresso 0..1 da troca; 1 = parado na faixa
+var lane_dur := LANE_CHANGE_TIME
+var lane_move_dir := 0
+var touch_index := -1 ## dedo primário; outros toques são ignorados
+var touch_press_ms := 0
+
+
+## ----------------------------------------------------------------------------
+## BLOCO 3 — _animate_player COMPLETO
+## Substitui a função inteira, linhas 1486–1619 do main.gd
+## (de `func _animate_player` até a linha antes de `func _process`).
+## Mantém: idle do menu, respiração, piscar, bob, lag de tecidos.
+## Muda: taxa de corrida com teto (C4), blends (C2/C6), poses de ar/deslize/
+## tropeço (C6/C8), roll/yaw/braço externo (C3), squash único 13% (C5),
+## secundário ×0,70 (C7).
+## ----------------------------------------------------------------------------
 
 func _ready() -> void:
 	rng.randomize()
@@ -490,14 +607,15 @@ func _build_environment() -> void:
 	e.glow_bloom = 0.0
 	e.glow_hdr_threshold = 0.92
 	e.glow_hdr_scale = 1.6
+	_apply_lugares_environment(e, sky_mat, sun)
 	env.environment = e
 	env_ref = e
 	add_child(env)
 	_build_vignette()
 	cam = Camera3D.new()
 	add_child(cam)
-	cam.look_at_from_position(Vector3(0, 4.7, 7.4), Vector3(0, 1.0, -10))
-	cam.fov = 68.0
+	cam.look_at_from_position(CAM_MENU_POS, CAM_MENU_TARGET)
+	cam.fov = CAM_FOV_BASE
 	cam.far = 420.0
 	_build_background()
 	var petals := GPUParticles3D.new()
@@ -525,48 +643,33 @@ func _build_environment() -> void:
 	add_child(petals)
 
 func _build_track() -> void:
-	# Rua anime com textura, calcadas e grama florida
-	var road := _box(self, Vector3(8.4, 0.2, 150), Vector3(0, -0.1, -58), Color.WHITE)
-	road.material_override = _tex_mat("res://assets/road_v2.png", Vector3(1, 18, 1))
-	_box(self, Vector3(2.2, 0.26, 150), Vector3(-5.3, -0.07, -58), Color(0.74, 0.72, 0.7))
-	_box(self, Vector3(2.2, 0.26, 150), Vector3(5.3, -0.07, -58), Color(0.74, 0.72, 0.7))
-	var grass_l := _box(self, Vector3(30, 0.14, 150), Vector3(-21, -0.13, -58), Color.WHITE)
-	grass_l.material_override = _tex_mat("res://assets/grass_v2.png", Vector3(6, 30, 1))
-	var grass_r := _box(self, Vector3(30, 0.14, 150), Vector3(21, -0.13, -58), Color.WHITE)
-	grass_r.material_override = _tex_mat("res://assets/grass.png", Vector3(6, 30, 1))
-	# Faixas tracejadas que se movem (sensacao de velocidade)
-	for i in range(56):
-		var sleeper := _box(self, Vector3(0.16, 0.03, 1.6),
-			Vector3(-1.1 if i % 2 == 0 else 1.1, 0.02, 8 - i * 2.5), Color(1, 0.95, 0.75), 0.3)
-		sleeper.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		dashes.append(sleeper)
-	var palette := [Color(0.96, 0.6, 0.62), Color(0.45, 0.72, 0.96), Color(0.6, 0.88, 0.62),
-		Color(0.98, 0.8, 0.42), Color(0.78, 0.62, 0.95), Color(0.5, 0.9, 0.84),
-		Color(0.98, 0.7, 0.85)]
+	var road := _box(self, Vector3(8.0, 0.2, 170), Vector3(0, -0.1, -62), Color.WHITE)
+	road.material_override = _tex_mat("res://assets/road_v3.png", Vector3(1, 20, 1))
+	road.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	for side in [-1, 1]:
+		var walk := _box(self, Vector3(1.2, 0.26, 170),
+			Vector3(side * 4.6, -0.07, -62), Color.WHITE)
+		walk.material_override = _tex_mat("res://assets/sidewalk_v3.png",
+			Vector3(1, 68, 1))
+		walk.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var base := _box(self, Vector3(110, 0.1, 190), Vector3(0, -0.18, -62),
+		Color(0.14, 0.26, 0.22))
+	base.material_override = _mat(Color(0.14, 0.26, 0.22), 0.0, 0.0, 0.0)
+	base.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	# Todo slot: elemento alto dos dois lados + prop baixo + lanterna.
+	# Evita 2 pracas seguidas do mesmo lado (ritmo predio/praca).
+	var plaza_run := { -1: 0, 1: 0 }
 	for i in range(26):
-		var z := 10.0 - i * 6.0
-		scenery.append(_make_street_detail(z))
-		var traffic_side := 1 if i == 6 else (-1 if i == 19 else 0)
+		var z := 10.0 - i * SLOT_LEN
+		var kinds := {}
 		for side in [-1, 1]:
-			var roll := rng.randf()
-			if roll < 0.52:
-				scenery.append(_make_building(side, z, palette[rng.randi() % palette.size()]))
-			elif roll < 0.68:
-				scenery.append(_make_tree(side, z))
-			elif roll < 0.78:
-				scenery.append(_make_stall(side, z))
-			elif roll < 0.86:
-				scenery.append(_make_vending(side, z))
-			elif roll < 0.93 and side != traffic_side:
-				scenery.append(_make_lamp(side, z))
-			else:
-				scenery.append(_make_bush(side, z))
-			if i % 2 == 0:
-				scenery.append(_make_wire_span(side, z))
-		if i % 9 == 4:
-			scenery.append(_make_arch(10.0 - i * 6.0))
-		if traffic_side != 0:
-			scenery.append(_make_traffic(traffic_side, z))
+			var plaza: bool = rng.randf() < 0.28 and int(plaza_run[side]) < 1
+			kinds[side] = "plaza" if plaza else "building"
+			plaza_run[side] = int(plaza_run[side]) + 1 if plaza else 0
+		scenery.append(_make_slot(i, z, kinds))
+
+# Um slot = 2 draw calls (det com sombra + lit), nao importa quantos
+# detalhes tenha. Arco torii (a cada 48m) e semaforo entram no slot.
 
 func _make_building(side: int, z: float, color: Color) -> Node3D:
 	var root := Node3D.new()
@@ -955,269 +1058,223 @@ func _make_stall(side: int, z: float) -> Node3D:
 func _build_player() -> void:
 	player = Node3D.new()
 	add_child(player)
-	for key in ["main_parts", "accent_parts", "accent_light", "accent_dark", "glow_parts", "hair_back"]:
+	for key in ["main_parts", "main_dark", "accent_parts", "accent_light",
+			"accent_dark", "glow_parts", "hair_parts", "hair_dark_parts",
+			"pack_parts", "pants_parts", "hair_back"]:
 		body_parts[key] = []
+	# Cores iniciais = personagem 0; _apply_character() repinta em seguida.
+	var look: Dictionary = CHAR_LOOKS[0]
 	var skin := Color(1.0, 0.85, 0.7)
-	var skin_dark := Color(0.94, 0.72, 0.56)
-	var hair := Color(0.7, 0.77, 0.97)
-	var hair_dark := Color(0.58, 0.64, 0.9)
-	var hair_light := Color(0.92, 0.95, 1.0)
-	var main_c := Color(0.12, 0.55, 0.95)
-	var pants := Color(0.2, 0.22, 0.34)
-	var pants_dark := Color(0.14, 0.16, 0.26)
+	var hair: Color = look.hair
+	var hair_dark := hair.darkened(0.18)
+	var main_c: Color = look.main
+	var main_dark := main_c.darkened(0.3)
+	var pack_c: Color = look.pack
+	var accent: Color = look.accent
+	var pants: Color = look.pants
 	var dark := Color(0.1, 0.12, 0.2)
-	var scarf_c := Color(0.95, 0.35, 0.45)
-	var scarf_dark := Color(0.8, 0.24, 0.36)
 	var fox := Color(0.98, 0.62, 0.35)
-	var gold := Color(0.98, 0.8, 0.3)
 
 	var rig := _pivot(player, Vector3.ZERO)
 	body_parts["rig"] = rig
 	var hips := _pivot(rig, Vector3(0, 0.92, 0))
 	body_parts["hips"] = hips
-	# Pelve / shorts / cinto
-	_sphere(hips, 0.34, Vector3(0, 0.02, 0), pants, Vector3(1.05, 0.72, 0.85))
-	_torus(hips, 0.27, 0.36, Vector3(0, 0.15, 0), pants_dark, Vector3.ZERO, Vector3(1.0, 0.55, 0.85))
-	_plain(_box(hips, Vector3(0.16, 0.1, 0.05), Vector3(0, 0.15, -0.3), gold))
-	for side in [-1, 1]:
-		_plain(_box(hips, Vector3(0.14, 0.16, 0.04), Vector3(side * 0.24, 0.02, -0.26), pants_dark))
+	# Pelve unica (sem cinto/fivela/bolsos: mochila cobre as costas)
+	_ch_reg("pants_parts", _ch_sphere(hips, 0.33, Vector3(0, 0.02, 0), pants,
+		Vector3(1.02, 0.72, 0.85), 1, true), true)
 	# Cauda de raposa em 3 segmentos (laranja, ponta branca)
 	var tail1 := _pivot(hips, Vector3(0, -0.05, 0.28))
 	body_parts["tail1"] = tail1
-	_sphere(tail1, 0.2, Vector3(0, 0.02, 0.2), fox, Vector3(0.85, 0.85, 1.6))
+	_ch_sphere(tail1, 0.19, Vector3(0, 0.02, 0.2), fox, Vector3(0.85, 0.85, 1.55), 1, true)
 	var tail2 := _pivot(tail1, Vector3(0, 0.03, 0.36))
 	body_parts["tail2"] = tail2
-	_sphere(tail2, 0.17, Vector3(0, 0.05, 0.18), fox, Vector3(0.8, 0.8, 1.6))
+	_ch_sphere(tail2, 0.16, Vector3(0, 0.05, 0.18), fox, Vector3(0.8, 0.8, 1.55))
 	var tail3 := _pivot(tail2, Vector3(0, 0.04, 0.3))
 	body_parts["tail3"] = tail3
-	_sphere(tail3, 0.14, Vector3(0, 0.04, 0.15), Color.WHITE, Vector3(0.75, 0.75, 1.5))
-	_cone(tail3, 0.01, 0.11, 0.28, Vector3(0, 0.05, 0.3), Color.WHITE, Vector3(90, 0, 0))
-	# Pernas articuladas: coxa -> joelho -> canela -> tenis
+	_ch_cone(tail3, 0.01, 0.12, 0.3, Vector3(0, 0.05, 0.22), Color.WHITE, Vector3(90, 0, 0))
+	# Pernas: coxa + canela (capsulas se sobrepoem no joelho, sem esfera
+	# de joelho/meia/listra) e tenis em 3 pecas (sola, corpo, biqueira).
 	for side in [-1, 1]:
-		var leg := _pivot(hips, Vector3(side * 0.2, -0.06, 0))
+		var leg := _pivot(hips, Vector3(side * 0.18, -0.06, 0))
 		body_parts["leg%d" % side] = leg
-		_capsule(leg, 0.165, 0.54, Vector3(0, -0.2, 0), pants)
-		_cone(leg, 0.19, 0.205, 0.17, Vector3(0, -0.1, 0), pants_dark)
-		_reg("accent_parts", _capsule(leg, 0.035, 0.4, Vector3(side * 0.16, -0.22, 0), main_c))
+		_ch_reg("pants_parts", _ch_capsule(leg, 0.155, 0.52, Vector3(0, -0.2, 0),
+			pants, 1, true), true)
 		var knee := _pivot(leg, Vector3(0, -0.4, 0))
 		body_parts["knee%d" % side] = knee
-		_sphere(knee, 0.135, Vector3.ZERO, pants.lightened(0.08))
-		_capsule(knee, 0.125, 0.48, Vector3(0, -0.18, 0), pants)
-		_capsule(knee, 0.115, 0.2, Vector3(0, -0.34, 0), Color.WHITE)
-		_reg("accent_parts", _torus(knee, 0.09, 0.125, Vector3(0, -0.28, 0), main_c))
+		_ch_reg("pants_parts", _ch_capsule(knee, 0.12, 0.46, Vector3(0, -0.18, 0),
+			pants, 1, true), true)
 		var shoe := _pivot(knee, Vector3(0, -0.4, 0.02))
 		body_parts["shoe%d" % side] = shoe
-		_box(shoe, Vector3(0.27, 0.09, 0.5), Vector3(0, -0.015, -0.07), Color.WHITE)
-		_plain(_sphere(shoe, 0.135, Vector3(0, -0.015, -0.3), Color.WHITE, Vector3(1, 0.38, 1)))
-		_reg("accent_parts", _box(shoe, Vector3(0.28, 0.045, 0.48), Vector3(0, 0.035, -0.07), main_c))
-		_sphere(shoe, 0.16, Vector3(0, 0.075, -0.08), Color(0.98, 0.4, 0.42), Vector3(0.88, 0.62, 1.55))
-		_sphere(shoe, 0.14, Vector3(0, 0.055, -0.27), Color.WHITE, Vector3(0.92, 0.55, 1.0))
-		_box(shoe, Vector3(0.24, 0.16, 0.1), Vector3(0, 0.08, 0.13), dark)
-		var tongue := _reg("accent_dark", _box(shoe, Vector3(0.16, 0.2, 0.05), Vector3(0, 0.16, -0.02), main_c.darkened(0.3)))
-		tongue.rotation_degrees = Vector3(-25, 0, 0)
-		for i in range(3):
-			var lace := _plain(_box(shoe, Vector3(0.17, 0.025, 0.045), Vector3(0, 0.145 + i * 0.012, -0.16 + i * 0.07), Color.WHITE))
-			lace.rotation_degrees = Vector3(-18, 0, 0)
-		_plain(_box(shoe, Vector3(0.02, 0.06, 0.3), Vector3(side * 0.145, 0.07, -0.07), Color.WHITE))
-		_reg("glow_parts", _plain(_sphere(shoe, 0.035, Vector3(side * 0.15, 0.05, 0.1), Color(0.2, 0.85, 1.0))))
-	# Tronco (moletom) sobre o spine
+		_ch_box(shoe, Vector3(0.26, 0.09, 0.5), Vector3(0, -0.015, -0.07), Color.WHITE)
+		_ch_reg("accent_parts", _ch_sphere(shoe, 0.155, Vector3(0, 0.075, -0.08),
+			accent, Vector3(0.88, 0.62, 1.55), 1, true), true)
+		_ch_sphere(shoe, 0.135, Vector3(0, 0.055, -0.27), Color.WHITE,
+			Vector3(0.92, 0.55, 1.0), 2)
+	# Tronco: moletom + bolso frontal (menu) + capuz atras do pescoco
 	var spine := _pivot(hips, Vector3(0, 0.12, 0))
 	body_parts["spine"] = spine
-	var torso := _capsule(spine, 0.4, 1.02, Vector3(0, 0.2, 0), main_c)
+	var torso := _ch_capsule(spine, 0.385, 0.98, Vector3(0, 0.2, 0), main_c, 0, true)
 	torso.scale = Vector3(1.02, 1.0, 0.88)
 	body_parts["torso"] = torso
-	_reg("accent_light", _sphere(spine, 0.34, Vector3(0, 0.16, -0.16), main_c.lightened(0.35), Vector3(0.95, 1.15, 0.72)))
-	_reg("accent_dark", _torus(spine, 0.3, 0.41, Vector3(0, -0.24, 0), main_c.darkened(0.3), Vector3.ZERO, Vector3(1.02, 0.5, 0.88)))
-	_reg("accent_dark", _torus(spine, 0.2, 0.3, Vector3(0, 0.66, 0), main_c.darkened(0.3), Vector3.ZERO, Vector3(1.0, 0.6, 0.9)))
-	_plain(_box(spine, Vector3(0.045, 0.62, 0.03), Vector3(0, 0.28, -0.375), dark))
-	_plain(_box(spine, Vector3(0.06, 0.1, 0.04), Vector3(0, -0.02, -0.38), gold))
-	_reg("accent_dark", _box(spine, Vector3(0.44, 0.26, 0.1), Vector3(0, -0.08, -0.34), main_c.darkened(0.3)))
+	_ch_reg("main_parts", torso, true)
+	_ch_reg("main_dark", _ch_box(spine, Vector3(0.42, 0.24, 0.09),
+		Vector3(0, -0.08, -0.33), main_dark))
+	_ch_reg("main_dark", _ch_sphere(spine, 0.29, Vector3(0, 0.56, 0.29), main_dark,
+		Vector3(1.12, 0.82, 0.72)))
 	for side in [-1, 1]:
-		var opening := _reg("accent_parts", _box(spine, Vector3(0.07, 0.2, 0.05), Vector3(side * 0.2, -0.02, -0.38), main_c))
-		opening.rotation_degrees = Vector3(0, 0, side * 35)
-	_plain(_box(spine, Vector3(0.56, 0.09, 0.04), Vector3(0, 0.48, -0.35), Color.WHITE))
-	_reg("accent_dark", _plain(_box(spine, Vector3(0.56, 0.05, 0.04), Vector3(0, 0.4, -0.36), main_c.darkened(0.3))))
-	# Patinha no peito
-	_plain(_sphere(spine, 0.055, Vector3(-0.2, 0.3, -0.38), Color.WHITE, Vector3(1.1, 0.9, 0.35)))
-	for i in range(3):
-		_plain(_sphere(spine, 0.028, Vector3(-0.26 + i * 0.06, 0.38, -0.38), Color.WHITE, Vector3(1, 1.2, 0.35)))
-	# Capuz atras do pescoco + cordoes na frente
-	_reg("accent_dark", _sphere(spine, 0.3, Vector3(0, 0.58, 0.3), main_c.darkened(0.3), Vector3(1.15, 0.85, 0.75)))
-	_reg("accent_parts", _torus(spine, 0.2, 0.29, Vector3(0, 0.62, 0.37), main_c, Vector3(65, 0, 0)))
-	for side in [-1, 1]:
-		var string_p := _pivot(spine, Vector3(side * 0.11, 0.6, -0.3))
-		body_parts["string%d" % side] = string_p
-		_plain(_capsule(string_p, 0.028, 0.34, Vector3(0, -0.16, 0), Color.WHITE))
-		_plain(_sphere(string_p, 0.04, Vector3(0, -0.35, 0), gold))
-	# Alcas da mochila sobre os ombros (presas no spine, nao na mochila)
-	for side in [-1, 1]:
-		var strap := _reg("accent_dark", _capsule(spine, 0.07, 0.62, Vector3(side * 0.33, 0.36, -0.16), main_c.darkened(0.3)))
-		strap.rotation_degrees = Vector3(38, 0, side * 6)
-		_plain(_box(spine, Vector3(0.09, 0.1, 0.04), Vector3(side * 0.34, 0.3, -0.35), dark))
-	# Mochila detalhada (grupo proprio para o quique com atraso)
-	var pack := _pivot(spine, Vector3(0, 0.18, 0.46))
+		# Cordoes do capuz cortados; pivo vazio so p/ _animate_player.
+		body_parts["string%d" % side] = _pivot(spine, Vector3(side * 0.11, 0.6, -0.3))
+	# Mochila estreitada 0,58 -> 0,50 de largura (A3): corpo + tampa no
+	# acento + estampa grande + alca. Sem cantos/pocket/garrafa/chaveiro.
+	var pack := _pivot(spine, Vector3(0, 0.18, 0.44))
 	body_parts["backpack_group"] = pack
-	body_parts["backpack"] = _box(pack, Vector3(0.58, 0.74, 0.3), Vector3.ZERO, Color(0.98, 0.72, 0.2))
-	for cx in [-0.26, 0.26]:
-		for cy in [-0.33, 0.33]:
-			_reg("accent_light", _sphere(pack, 0.14, Vector3(cx, cy, 0), main_c.lightened(0.35), Vector3(1, 1, 1.05)))
-	_reg("accent_parts", _box(pack, Vector3(0.6, 0.24, 0.34), Vector3(0, 0.3, 0.01), main_c))
-	_reg("glow_parts", _plain(_box(pack, Vector3(0.44, 0.06, 0.02), Vector3(0, 0.12, 0.19), Color(0.2, 0.85, 1.0))))
-	_torus(pack, 0.09, 0.14, Vector3(0, 0.44, 0), dark, Vector3(90, 0, 0))
-	_reg("accent_parts", _box(pack, Vector3(0.4, 0.34, 0.12), Vector3(0, -0.12, 0.2), main_c))
-	_plain(_box(pack, Vector3(0.34, 0.035, 0.03), Vector3(0, 0.03, 0.27), dark))
-	_plain(_sphere(pack, 0.07, Vector3(0, -0.16, 0.27), Color.WHITE, Vector3(1.1, 0.9, 0.35)))
-	for i in range(3):
-		_plain(_sphere(pack, 0.035, Vector3(-0.08 + i * 0.08, -0.05, 0.27), Color.WHITE, Vector3(1, 1.2, 0.35)))
-	_reg("accent_dark", _box(pack, Vector3(0.1, 0.3, 0.24), Vector3(-0.34, -0.15, 0), main_c.darkened(0.3)))
-	_cone(pack, 0.085, 0.095, 0.34, Vector3(0.37, -0.05, 0), Color(0.45, 0.85, 0.98))
-	_plain(_capsule(pack, 0.045, 0.1, Vector3(0.37, 0.16, 0), scarf_c))
-	var charm := _pivot(pack, Vector3(0.3, -0.38, 0.16))
-	body_parts["charm"] = charm
-	_plain(_capsule(charm, 0.018, 0.16, Vector3(0, -0.07, 0), dark))
-	_plain(_sphere(charm, 0.07, Vector3(0, -0.2, 0), gold, Vector3(1, 1, 0.55)))
-	_plain(_cone(charm, 0.01, 0.05, 0.12, Vector3(0, -0.3, 0), gold, Vector3(180, 0, 0)))
-	# Bracos articulados: ombro -> cotovelo -> mao com dedos
+	body_parts["backpack"] = _ch_reg("pack_parts",
+		_ch_box(pack, Vector3(0.5, 0.68, 0.28), Vector3.ZERO, pack_c, true), true)
+	_ch_reg("accent_parts", _ch_box(pack, Vector3(0.54, 0.2, 0.32),
+		Vector3(0, 0.28, 0), accent))
+	# A5: patch 0,38x0,38 = 42% da face traseira (0,50x0,68), avatar nosso
+	var emblem := MeshInstance3D.new()
+	var emblem_mesh := QuadMesh.new()
+	emblem_mesh.size = Vector2(0.38, 0.38)
+	emblem.mesh = emblem_mesh
+	emblem.material_override = _emblem_mat(CHARACTERS[0].file)
+	emblem.position = Vector3(0, -0.08, 0.146)
+	emblem.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	pack.add_child(emblem)
+	body_parts["emblem"] = emblem
+	_ch_torus(pack, 0.08, 0.13, Vector3(0, 0.42, 0), dark, Vector3(90, 0, 0),
+		Vector3.ONE, 2)
+	body_parts["charm"] = _pivot(pack, Vector3(0.26, -0.36, 0.14)) # vazio (compat)
+	# Bracos colados: ombro 0,47 -> 0,35 (A3). Manga + antebraco + mao
+	# achatada (sem dedos/polegar/cuffs: invisiveis na escala nova).
 	for side in [-1, 1]:
-		var arm := _pivot(spine, Vector3(side * 0.47, 0.52, 0))
+		var arm := _pivot(spine, Vector3(side * 0.35, 0.52, 0))
 		body_parts["arm%d" % side] = arm
-		_reg("main_parts", _sphere(arm, 0.19, Vector3.ZERO, main_c))
-		body_parts["sleeve%d" % side] = _capsule(arm, 0.145, 0.54, Vector3(0, -0.24, 0), main_c)
-		_plain(_torus(arm, 0.11, 0.155, Vector3(0, -0.34, 0), Color.WHITE))
-		var elbow := _pivot(arm, Vector3(0, -0.46, 0))
+		body_parts["sleeve%d" % side] = _ch_reg("main_parts",
+			_ch_capsule(arm, 0.135, 0.52, Vector3(0, -0.22, 0), main_c, 1, true), true)
+		var elbow := _pivot(arm, Vector3(0, -0.44, 0))
 		body_parts["elbow%d" % side] = elbow
-		_reg("main_parts", _sphere(elbow, 0.115, Vector3.ZERO, main_c))
-		_reg("main_parts", _capsule(elbow, 0.115, 0.46, Vector3(0, -0.2, 0), main_c))
-		_reg("accent_dark", _torus(elbow, 0.09, 0.13, Vector3(0, -0.38, 0), main_c.darkened(0.3)))
-		_sphere(elbow, 0.13, Vector3(0, -0.5, -0.02), skin, Vector3(0.85, 1.1, 0.9))
-		_plain(_sphere(elbow, 0.055, Vector3(-side * 0.09, -0.48, -0.08), skin))
-		for i in range(3):
-			var finger := _plain(_capsule(elbow, 0.032, 0.13, Vector3((i - 1) * 0.065, -0.62, -0.03), skin))
-			finger.rotation_degrees = Vector3(18, 0, 0)
-	# Cabeca (pivo no pescoco para estabilizar o olhar)
+		_ch_reg("main_parts", _ch_capsule(elbow, 0.11, 0.44, Vector3(0, -0.19, 0), main_c))
+		_ch_sphere(elbow, 0.115, Vector3(0, -0.46, -0.02), skin,
+			Vector3(0.85, 1.1, 0.9), 2)
+	# Cabeca: cranio unico (sem maxilar/pescoco/orelhas de pele: cabelo,
+	# fone e cachecol cobrem) + olhos 2 camadas + boca p/ a vitrine.
 	var head := _pivot(spine, Vector3(0, 0.74, 0))
 	body_parts["head"] = head
-	_capsule(head, 0.13, 0.24, Vector3(0, -0.02, 0), skin)
-	_sphere(head, 0.41, Vector3(0, 0.28, 0), skin, Vector3(0.96, 1.02, 0.92))
-	_sphere(head, 0.3, Vector3(0, 0.1, -0.08), skin, Vector3(0.9, 0.75, 0.85))
+	_ch_sphere(head, 0.41, Vector3(0, 0.28, 0), skin, Vector3(0.96, 1.02, 0.92), 0, true)
 	for side in [-1, 1]:
-		_sphere(head, 0.09, Vector3(side * 0.39, 0.26, 0), skin, Vector3(0.45, 1, 0.7))
-		# Olho anime em camadas (pivo para piscar)
 		var eye := _pivot(head, Vector3(side * 0.145, 0.3, -0.35))
 		body_parts["eye%d" % side] = eye
-		_plain(_sphere(eye, 0.085, Vector3.ZERO, Color.WHITE, Vector3(0.75, 1.25, 0.35)))
-		_plain(_sphere(eye, 0.052, Vector3(0, -0.01, -0.035), Color(0.25, 0.45, 0.95), Vector3(0.8, 1.3, 0.3)))
-		_plain(_sphere(eye, 0.026, Vector3(0, -0.01, -0.055), Color(0.08, 0.07, 0.14), Vector3(0.8, 1.3, 0.3)))
-		_plain(_sphere(eye, 0.02, Vector3(-0.02, 0.035, -0.065), Color.WHITE)).material_override = _mat(Color.WHITE, 1.0)
-		var lash := _plain(_sphere(eye, 0.07, Vector3(0, 0.1, -0.01), Color(0.16, 0.13, 0.24), Vector3(1.35, 0.3, 0.35)))
-		lash.rotation_degrees = Vector3(0, 0, side * -16)
-		var brow := _plain(_capsule(head, 0.02, 0.17, Vector3(side * 0.15, 0.48, -0.35), hair_dark))
-		brow.rotation_degrees = Vector3(0, 0, 90 - side * 12)
-		_plain(_sphere(head, 0.085, Vector3(side * 0.25, 0.16, -0.31), Color(0.98, 0.62, 0.68), Vector3(1, 0.6, 0.35)))
-		for i in range(3):
-			_plain(_sphere(head, 0.012, Vector3(side * (0.17 + i * 0.045), 0.2, -0.36), skin_dark))
-	_plain(_sphere(head, 0.035, Vector3(0, 0.2, -0.385), skin_dark))
-	_plain(_sphere(head, 0.05, Vector3(0, 0.1, -0.365), Color(0.72, 0.3, 0.38), Vector3(1.1, 0.55, 0.35)))
-	_plain(_sphere(head, 0.032, Vector3(0, 0.085, -0.375), Color(0.98, 0.55, 0.62), Vector3(1.1, 0.5, 0.3)))
-	_plain(_box(head, Vector3(0.055, 0.03, 0.02), Vector3(0, 0.125, -0.375), Color.WHITE))
-	# Cabelo em camadas: massa traseira, topo, franja, laterais, costas, espetos
-	_sphere(head, 0.44, Vector3(0, 0.36, 0.1), hair, Vector3(1.03, 1.06, 1.0))
-	_sphere(head, 0.4, Vector3(0, 0.48, -0.02), hair, Vector3(1.05, 0.82, 1.0))
-	_plain(_sphere(head, 0.3, Vector3(-0.12, 0.62, 0.14), hair_light, Vector3(1.1, 0.45, 0.9)))
-	for i in range(6):
-		var fx := -0.3 + i * 0.12
-		var flen := 0.4 - absf(fx) * 0.35
-		_cone(head, 0.085, 0.012, flen, Vector3(fx, 0.54 - flen * 0.28, -0.3), hair, Vector3(28, 0, -fx * 55.0))
+		_ch_sphere(eye, 0.085, Vector3.ZERO, Color.WHITE, Vector3(0.75, 1.25, 0.35), 2)
+		_ch_reg("main_dark", _ch_sphere(eye, 0.055, Vector3(0, -0.01, -0.03),
+			main_dark, Vector3(0.8, 1.3, 0.3), 2))
+	_ch_sphere(head, 0.05, Vector3(0, 0.1, -0.365), Color(0.72, 0.3, 0.38),
+		Vector3(1.1, 0.55, 0.35), 2)
+	# Cabelo em 6 pecas: massa principal + franja unica + 2 mechas
+	# laterais + 1 mecha traseira + ahoge (assinatura da silhueta).
+	_ch_reg("hair_parts", _ch_sphere(head, 0.435, Vector3(0, 0.34, 0.09), hair,
+		Vector3(1.0, 1.0, 0.98), 0, true), true)
+	_ch_reg("hair_parts", _ch_sphere(head, 0.3, Vector3(0, 0.55, -0.24), hair,
+		Vector3(1.25, 0.55, 0.7)))
 	for side in [-1, 1]:
-		var lock := _pivot(head, Vector3(side * 0.4, 0.48, -0.1))
+		var lock := _pivot(head, Vector3(side * 0.35, 0.46, -0.08))
 		body_parts["lock%d" % side] = lock
-		var lock_mesh := _capsule(lock, 0.11, 0.52, Vector3(0, -0.24, 0), hair)
+		var lock_mesh := _ch_reg("hair_parts", _ch_cone(lock, 0.105, 0.02, 0.62,
+			Vector3(0, -0.28, 0), hair))
 		lock_mesh.scale = Vector3(1, 1, 0.75)
-		_cone(lock, 0.1, 0.01, 0.3, Vector3(0, -0.58, 0), hair)
-		_plain(_capsule(lock, 0.035, 0.4, Vector3(side * 0.05, -0.22, -0.07), hair_light))
-	for i in range(5):
-		var bx := -0.28 + i * 0.14
-		var blen := 0.62 - absf(bx) * 0.45
-		var back_lock := _pivot(head, Vector3(bx, 0.44, 0.38))
-		(body_parts["hair_back"] as Array).append(back_lock)
-		_cone(back_lock, 0.11, 0.015, blen, Vector3(0, -blen * 0.42, 0.05), hair if i % 2 == 0 else hair_dark, Vector3(-12, 0, bx * 30.0))
-	for i in range(5):
-		var sx := -0.32 + i * 0.16
-		_cone(head, 0.01, 0.13, 0.44, Vector3(sx, 0.74, 0.16), hair, Vector3(26, 0, -sx * 70.0))
-	_torus(head, 0.1, 0.145, Vector3(0.08, 0.8, -0.05), hair, Vector3(90, 0, -18))
-	# Orelhas de raposa com pivo (parte interna rosa)
+	var back_lock := _pivot(head, Vector3(0, 0.42, 0.36))
+	(body_parts["hair_back"] as Array).append(back_lock)
+	_ch_reg("hair_dark_parts", _ch_cone(back_lock, 0.16, 0.02, 0.66,
+		Vector3(0, -0.28, 0.04), hair_dark, Vector3(-10, 0, 0)))
+	_ch_reg("hair_parts", _ch_torus(head, 0.09, 0.135, Vector3(0.08, 0.78, -0.02),
+		hair, Vector3(90, 0, -18), Vector3.ONE, 2))
+	# Orelhas de raposa: externa creme + interna rosa
 	for side in [-1, 1]:
-		var ear := _pivot(head, Vector3(side * 0.27, 0.66, 0.04))
+		var ear := _pivot(head, Vector3(side * 0.25, 0.64, 0.03))
 		body_parts["ear%d" % side] = ear
-		var outer := _cone(ear, 0.015, 0.17, 0.5, Vector3(0, 0.22, 0), Color(1, 0.86, 0.68))
+		var outer := _ch_cone(ear, 0.015, 0.16, 0.48, Vector3(0, 0.2, 0),
+			Color(1, 0.76, 0.52))
 		outer.scale = Vector3(1, 1, 0.55)
-		var inner := _cone(ear, 0.01, 0.1, 0.34, Vector3(0, 0.18, -0.055), Color(0.98, 0.62, 0.7))
+		var inner := _ch_cone(ear, 0.01, 0.095, 0.32, Vector3(0, 0.16, -0.05),
+			Color(0.98, 0.62, 0.7), Vector3.ZERO, 2)
 		inner.scale = Vector3(1, 1, 0.4)
-		_cone(ear, 0.01, 0.05, 0.16, Vector3(side * 0.13, 0.3, 0), hair, Vector3(0, 0, side * -55))
-	# Fone de ouvido: arco, conchas, anel luminoso, microfone
-	_torus(head, 0.42, 0.485, Vector3(0, 0.3, 0.02), dark, Vector3(90, 0, 0))
+	# Fone: arco + conchas achatadas + disco luminoso no acento
+	# (sem anel/microfone). Concha em esfera achatada p/ nao alargar
+	# a silhueta: extremo externo em |x| = 0,51 (antes 0,64).
+	_ch_torus(head, 0.4, 0.46, Vector3(0, 0.3, 0.02), dark, Vector3(90, 0, 0),
+		Vector3.ONE, 0)
 	for side in [-1, 1]:
-		var cup := _capsule(head, 0.175, 0.4, Vector3(side * 0.44, 0.28, 0), dark)
-		cup.rotation_degrees = Vector3(0, 0, 90)
-		_torus(head, 0.11, 0.17, Vector3(side * 0.4, 0.28, 0), Color(0.32, 0.34, 0.42), Vector3(0, 90, 0))
-		var disc := _reg("accent_parts", _cone(head, 0.13, 0.13, 0.06, Vector3(side * 0.55, 0.28, 0), main_c, Vector3(0, 0, 90)))
-		disc.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		_reg("glow_parts", _plain(_torus(head, 0.08, 0.105, Vector3(side * 0.575, 0.28, 0), Color(0.2, 0.85, 1.0), Vector3(0, 90, 0))))
-		_reg("glow_parts", _plain(_sphere(head, 0.04, Vector3(side * 0.575, 0.28, 0), Color(0.2, 0.85, 1.0), Vector3(0.35, 1, 1))))
-	var mic_arm := _plain(_capsule(head, 0.025, 0.42, Vector3(0.46, 0.08, -0.2), dark))
-	mic_arm.rotation_degrees = Vector3(55, 0, -15)
-	var mic_tip := _reg("accent_parts", _capsule(head, 0.05, 0.14, Vector3(0.34, -0.02, -0.36), main_c))
-	mic_tip.rotation_degrees = Vector3(70, 0, 0)
-	# Cachecol: voltas, no, ponta curta na frente, cauda longa articulada atras
-	_torus(spine, 0.23, 0.35, Vector3(0, 0.62, 0), scarf_c, Vector3.ZERO, Vector3(1, 0.62, 0.92))
-	_torus(spine, 0.25, 0.36, Vector3(0, 0.54, 0), scarf_dark, Vector3(6, 0, 0), Vector3(1, 0.55, 0.92))
-	_sphere(spine, 0.13, Vector3(0.2, 0.56, -0.26), scarf_c, Vector3(1, 0.8, 0.8))
-	var front_tail := _box(spine, Vector3(0.2, 0.34, 0.07), Vector3(0.22, 0.38, -0.34), scarf_c)
+		_ch_sphere(head, 0.17, Vector3(side * 0.41, 0.28, 0), dark,
+			Vector3(0.45, 1, 1))
+		_ch_reg("glow_parts", _ch_sphere(head, 0.085, Vector3(side * 0.485, 0.28, 0),
+			accent.lightened(0.25), Vector3(0.3, 1, 1), 2))
+	# Cachecol no acento: volta no pescoco + ponta frontal (menu) +
+	# cauda articulada em 3 segmentos (ponta clara). Sem franjas/no.
+	_ch_reg("accent_parts", _ch_torus(spine, 0.22, 0.34, Vector3(0, 0.62, 0),
+		accent, Vector3.ZERO, Vector3(1, 0.62, 0.92), 1, true), true)
+	var front_tail := _ch_reg("accent_parts", _ch_box(spine, Vector3(0.16, 0.32, 0.07),
+		Vector3(0.19, 0.36, -0.33), accent))
 	front_tail.rotation_degrees = Vector3(-8, 0, 4)
-	_plain(_box(spine, Vector3(0.2, 0.05, 0.075), Vector3(0.225, 0.27, -0.365), Color.WHITE))
-	for i in range(4):
-		_plain(_box(spine, Vector3(0.03, 0.09, 0.02), Vector3(0.16 + i * 0.045, 0.17, -0.36), scarf_dark))
-	var scarf := _pivot(spine, Vector3(0.18, 0.6, 0.3))
+	var scarf := _pivot(spine, Vector3(0.17, 0.58, 0.28))
 	body_parts["scarf"] = scarf
-	_box(scarf, Vector3(0.3, 0.09, 0.5), Vector3(0, 0, 0.25), scarf_c)
-	_plain(_box(scarf, Vector3(0.31, 0.095, 0.07), Vector3(0, 0, 0.41), Color.WHITE))
-	var scarf2 := _pivot(scarf, Vector3(0, 0, 0.5))
+	_ch_reg("accent_parts", _ch_box(scarf, Vector3(0.27, 0.085, 0.48),
+		Vector3(0, 0, 0.24), accent))
+	var scarf2 := _pivot(scarf, Vector3(0, 0, 0.48))
 	body_parts["scarf2"] = scarf2
-	_box(scarf2, Vector3(0.27, 0.08, 0.44), Vector3(0, 0, 0.22), scarf_c)
-	_plain(_box(scarf2, Vector3(0.28, 0.085, 0.07), Vector3(0, 0, 0.35), scarf_dark))
-	var scarf3 := _pivot(scarf2, Vector3(0, 0, 0.44))
+	_ch_reg("accent_parts", _ch_box(scarf2, Vector3(0.24, 0.08, 0.42),
+		Vector3(0, 0, 0.21), accent))
+	var scarf3 := _pivot(scarf2, Vector3(0, 0, 0.42))
 	body_parts["scarf3"] = scarf3
-	_box(scarf3, Vector3(0.24, 0.07, 0.36), Vector3(0, 0, 0.18), scarf_c)
-	_plain(_box(scarf3, Vector3(0.25, 0.075, 0.07), Vector3(0, 0, 0.28), Color.WHITE))
-	for i in range(4):
-		_plain(_box(scarf3, Vector3(0.035, 0.02, 0.12), Vector3(-0.085 + i * 0.057, 0, 0.4), scarf_dark))
-	var scarf_b := _pivot(spine, Vector3(-0.16, 0.58, 0.3))
-	body_parts["scarf_b"] = scarf_b
-	_box(scarf_b, Vector3(0.24, 0.08, 0.46), Vector3(0, 0, 0.23), scarf_dark)
-	_plain(_box(scarf_b, Vector3(0.25, 0.085, 0.06), Vector3(0, 0, 0.38), Color.WHITE))
+	_ch_reg("accent_light", _ch_box(scarf3, Vector3(0.21, 0.07, 0.36),
+		Vector3(0, 0, 0.18), accent.lightened(0.35)))
+	body_parts["scarf_b"] = _pivot(spine, Vector3(-0.15, 0.56, 0.28)) # vazio (compat)
+
+# ---------------------------------------------------------------------
+# SUBSTITUI _apply_character() atual. Repinta os grupos a partir de
+# CHAR_LOOKS[character] preservando o outline de cada peca, e troca a
+# estampa da mochila pelo avatar do personagem escolhido.
+# ---------------------------------------------------------------------
 
 func _apply_character() -> void:
-	var c: Dictionary = CHARACTERS[character]
-	var col: Color = c.color
-	body_parts.torso.material_override = _mat(col)
-	body_parts["sleeve-1"].material_override = _mat(col)
-	body_parts["sleeve1"].material_override = _mat(col)
-	body_parts.backpack.material_override = _mat(col.lightened(0.35))
-	if body_parts.has("main_parts"):
-		for part in body_parts["main_parts"]:
-			(part as MeshInstance3D).material_override = _mat(col)
-		for part in body_parts["accent_parts"]:
-			(part as MeshInstance3D).material_override = _mat(col.darkened(0.12))
-		for part in body_parts["accent_light"]:
-			(part as MeshInstance3D).material_override = _mat(col.lightened(0.35))
-		for part in body_parts["accent_dark"]:
-			(part as MeshInstance3D).material_override = _mat(col.darkened(0.32))
-		for part in body_parts["glow_parts"]:
-			(part as MeshInstance3D).material_override = _mat(col.lightened(0.25), 1.3)
+	var look: Dictionary = CHAR_LOOKS[character]
+	var hair: Color = look.hair
+	var main_c: Color = look.main
+	var accent: Color = look.accent
+	var group_colors := {
+		"main_parts": main_c,
+		"main_dark": main_c.darkened(0.3),
+		"accent_parts": accent,
+		"accent_light": accent.lightened(0.35),
+		"accent_dark": accent.darkened(0.3),
+		"glow_parts": accent.lightened(0.25),
+		"hair_parts": hair,
+		"hair_dark_parts": hair.darkened(0.18),
+		"pack_parts": look.pack,
+		"pants_parts": look.pants,
+	}
+	for key in group_colors:
+		if not body_parts.has(key):
+			continue
+		for entry in body_parts[key]:
+			var emission := 1.3 if key == "glow_parts" else 0.0
+			(entry.n as MeshInstance3D).material_override = \
+				_ch_mat(group_colors[key], entry.o, emission)
+	if body_parts.has("emblem"):
+		(body_parts["emblem"] as MeshInstance3D).material_override = \
+			_emblem_mat(CHARACTERS[character].file)
 	for i in range(char_buttons.size()):
 		var b: Button = char_buttons[i]
 		b.modulate = Color(1, 1, 1) if i == character else Color(0.72, 0.72, 0.78)
 	_save()
+
+# ---------------------------------------------------------------------
+# A6: sombra de contato forte. SUBSTITUI o bloco inline em _build_fx().
+# Antes: gradiente pico 0,5 x alfa 0,65 = pico efetivo ~0,33 no chao.
+# Agora: pico efetivo ~0,53 no chao (0,85 x 0,62), quad um pouco maior
+# (1,5) p/ marcar a faixa, e _update_contact_shadow escala/clareia
+# com a altura real do pulo (antes dividia por 3,2 e nunca chegava
+# no minimo: no apice ~1,56 a sombra ainda estava a 66% do tamanho).
+# ---------------------------------------------------------------------
 
 # ---------- interface ----------
 func _label(parent: Control, text: String, size: int, color := Color.WHITE) -> Label:
@@ -1405,6 +1462,16 @@ func _start_run() -> void:
 	paused = false
 	pause_btn.visible = true
 	pause_btn.text = "II"
+	anim_lane_b = 0.0
+	anim_land_t = 9.0
+	anim_stumble_t = 9.0
+	anim_slide_recover_t = 9.0
+	anim_was_sliding = false
+	lane_t = 1.0
+	lane_move_dir = 0
+	input_buffer = ""
+	buffer_t = 0.0
+	touch_index = -1
 	chaser_t = 3.2
 	chaser.visible = true
 	_update_hud()
@@ -1415,6 +1482,8 @@ func _hit() -> void:
 	if shield:
 		shield = false
 		invuln_t = 1.6
+		anim_stumble_dur = 0.32
+		anim_stumble_t = 0.0
 		shake = 0.35
 		sfx.power.play()
 		Input.vibrate_handheld(80)
@@ -1424,6 +1493,8 @@ func _hit() -> void:
 	if stumble_cd <= 0.0:
 		stumble_cd = 6.0
 		invuln_t = 1.4
+		anim_stumble_dur = 0.55
+		anim_stumble_t = 0.0
 		shake = 0.45
 		speed = maxf(speed * 0.55, 13.0)
 		sfx.crash.play()
@@ -1461,6 +1532,8 @@ func _spawn_row() -> void:
 		if visual == "":
 			continue
 		var node := _make_obstacle(visual)
+		_obstacle_face(node, visual)
+		_bake_merged(node)
 		node.position = Vector3(LANES[l], 0, -72)
 		add_child(node)
 		items.append({node = node, kind = _collision_kind(visual), lane = l, passed = false})
@@ -1486,94 +1559,186 @@ func _spawn_row() -> void:
 func _animate_player(delta: float) -> void:
 	anim_t += delta
 	if alive:
-		run_time += delta * (7.0 + speed * 0.28)
+		# C4: 11,2 rad/s no início (3,57 passos/s), teto 14,45 (4,60 passos/s).
+		# Passos/s = taxa/PI (2 passos por ciclo de 2*PI). Amplitude cresce
+		# com a velocidade (speed_b abaixo), frequência quase não.
+		run_time += delta * minf(RUN_RATE_BASE
+			+ maxf(speed - 15.0, 0.0) * RUN_RATE_PER_SPEED, RUN_RATE_MAX)
 	var p := run_time
 	var grounded := player.position.y <= 0.04 and velocity_y <= 0.1
 	var airborne := not grounded
 	if anim_was_air and grounded and anim_prev_vy < -3.0:
-		anim_land = 1.0
+		anim_land_t = 0.0
 	anim_was_air = airborne
 	anim_prev_vy = velocity_y
-	anim_land = maxf(anim_land - delta * 4.5, 0.0)
+	# C5: envelope de pouso — squash cheio no toque, some em 0,12 s,
+	# depois overshoot de stretch (land_recover) por mais 0,12 s.
+	anim_land_t += delta
+	var land_b := 0.0
+	var land_recover := 0.0
+	if anim_land_t < 0.12:
+		land_b = cos(anim_land_t / 0.12 * PI * 0.5)
+		land_b *= land_b
+	elif anim_land_t < 0.24:
+		land_recover = sin((anim_land_t - 0.12) / 0.12 * PI)
+	# C6/C8: envelope do tropeço (disparado no _hit, Bloco 6). Pico no meio,
+	# pose assimétrica bem aberta — legível congelada, sem HUD.
+	anim_stumble_t += delta
+	var st_b := 0.0
+	if anim_stumble_t < anim_stumble_dur:
+		st_b = pow(sin(PI * anim_stumble_t / anim_stumble_dur), 0.75)
+	# C2: recuperação do deslize com leve overshoot ao levantar (só se acabou
+	# no chão; cancelar com pulo não dispara).
+	if anim_was_sliding and sliding <= 0.0 and grounded:
+		anim_slide_recover_t = 0.0
+	anim_was_sliding = sliding > 0.0
+	anim_slide_recover_t += delta
+	var rec_b := 0.0
+	if anim_slide_recover_t < 0.18:
+		rec_b = sin(PI * anim_slide_recover_t / 0.18)
 	var k := minf(delta * 10.0, 1.0)
 	anim_run_blend = lerpf(anim_run_blend, 1.0 if alive else 0.0, k)
-	anim_air_blend = lerpf(anim_air_blend, 1.0 if airborne else 0.0, minf(delta * 14.0, 1.0))
-	anim_slide_blend = lerpf(anim_slide_blend, 1.0 if sliding > 0.0 else 0.0, minf(delta * 16.0, 1.0))
-	# Atraso dos tecidos/cabelo: sobe no pulo = arrasta para baixo, cai = voa para cima.
-	var lag_target := clampf(velocity_y * 0.035, -0.5, 0.5) + anim_slide_blend * 0.35
-	anim_lag = lerpf(anim_lag, lag_target, minf(delta * 7.0, 1.0))
+	# C6: blend de ar k 14 -> 18: 90% em 0,128 s, braços abertos bem antes
+	# do ápice (0,404 s). Fecha/muda na queda via fall_b.
+	anim_air_blend = lerpf(anim_air_blend, 1.0 if airborne else 0.0,
+		minf(delta * 18.0, 1.0))
+	# C2: entrada do deslize k 16 -> 22 (90% em 0,105 s); saída k 11,
+	# recuperação legível sem arrastar a pose.
+	anim_slide_blend = lerpf(anim_slide_blend, 1.0 if sliding > 0.0 else 0.0,
+		minf(delta * (22.0 if sliding > 0.0 else 11.0), 1.0))
+	# Atraso dos tecidos/cabelo: sobe no pulo = arrasta para baixo, cai = voa
+	# para cima. k 7 -> 10: atraso de ~0,1 s (1–2 frames de leitura, C7).
+	var lag_target := clampf(velocity_y * 0.03, -0.45, 0.45) \
+		+ anim_slide_blend * 0.3 + st_b * 0.25
+	anim_lag = lerpf(anim_lag, lag_target, minf(delta * 10.0, 1.0))
 	var rb := anim_run_blend
 	var ab := anim_air_blend
 	var sb := anim_slide_blend
-	var fall_b := clampf(-velocity_y / 14.0, 0.0, 1.0)
+	var fall_b := clampf(-velocity_y / 12.0, 0.0, 1.0)
 	var speed_b := clampf((speed - 15.0) / 21.0, 0.0, 1.0)
-	var land_b := anim_land * anim_land
+	# C3: troca de faixa — roll até 0,42 rad (24°), yaw até 0,45, ambos
+	# suavizados p/ não dar snap no swipe. lane_b alimenta o braço externo.
+	var lane_dx: float = LANES[lane] - player.position.x
+	var lane_dir := 0
+	if lane_dx > 0.05:
+		lane_dir = 1
+	elif lane_dx < -0.05:
+		lane_dir = -1
+	# Roll e braço externo seguem sin(PI*progresso): pico de 0,42 rad no
+	# meio da troca (0,10 s), zero no início/fim — legível congelado (C8).
+	var lane_curve := sin(PI * clampf(lane_t, 0.0, 1.0)) if lane_t < 1.0 else 0.0
+	anim_lane_b = lerpf(anim_lane_b, lane_curve, minf(delta * 16.0, 1.0))
+	anim_roll = lerpf(anim_roll, -lane_move_dir * LANE_ROLL_MAX * lane_curve,
+		minf(delta * 18.0, 1.0))
+	anim_yaw = lerpf(anim_yaw, clampf(lane_dx * 0.2, -LANE_YAW_MAX, LANE_YAW_MAX),
+		minf(delta * 12.0, 1.0))
 
-	# ---- membros: idle -> corrida -> ar -> deslize ----
+	# ---- membros: idle -> corrida -> ar -> deslize -> tropeço ----
 	for side in [-1, 1]:
 		var ph := p + (0.0 if side < 0 else PI)
 		var s := sin(ph)
-		# Perna
-		var thigh := lerpf(0.06 * side, s * (0.92 + speed_b * 0.15), rb)
-		var knee := lerpf(-0.1, -(0.22 + 1.05 * pow(maxf(0.0, cos(ph)), 1.6)
+		# Perna (C8: amplitude um pouco maior p/ ler a 13–16% da tela;
+		# cresce com speed_b já que a frequência tem teto, C4)
+		var thigh := lerpf(0.06 * side, s * (0.98 + speed_b * 0.18), rb)
+		var knee := lerpf(-0.1, -(0.22 + 1.1 * pow(maxf(0.0, cos(ph)), 1.6)
 			+ 0.3 * pow(maxf(0.0, s), 3.0)), rb)
 		var shoe_r := lerpf(0.0, -thigh * 0.55 - knee * 0.35
 			+ 0.3 * pow(maxf(0.0, -s), 2.0), rb)
-		var air_thigh := lerpf(0.85 if side < 0 else -0.55, 0.38 if side < 0 else -0.05, fall_b)
-		var air_knee := lerpf(-1.15 if side < 0 else -0.35, -0.55, fall_b)
+		# Ar (C6): subindo = joelho da frente alto, perna de trás estendida;
+		# caindo = as duas se preparam p/ pousar. Subida e queda se distinguem
+		# numa screenshot só pelas pernas.
+		var air_thigh := lerpf(0.95 if side < 0 else -0.65,
+			0.48 if side < 0 else -0.02, fall_b)
+		var air_knee := lerpf(-1.28 if side < 0 else -0.28,
+			-0.68 if side < 0 else -0.48, fall_b)
 		thigh = lerpf(thigh, air_thigh, ab)
 		knee = lerpf(knee, air_knee, ab)
 		shoe_r = lerpf(shoe_r, 0.25, ab)
-		thigh = lerpf(thigh, 1.25 if side < 0 else 1.02, sb)
-		knee = lerpf(knee, -0.16 if side < 0 else -0.55, sb)
-		shoe_r = lerpf(shoe_r, 0.5, sb)
-		knee -= land_b * 0.85
-		thigh += land_b * 0.35
+		# Deslize (C6/C8): uma perna estendida p/ frente, outra dobrada —
+		# silhueta de "escorregão", não de agachamento.
+		thigh = lerpf(thigh, 1.38 if side < 0 else 1.02, sb)
+		knee = lerpf(knee, -0.1 if side < 0 else -0.95, sb)
+		shoe_r = lerpf(shoe_r, 0.55 if side < 0 else 0.2, sb)
+		# Tropeço (C6/C8): passo travado assimétrico.
+		thigh = lerpf(thigh, 0.85 if side < 0 else -0.55, st_b)
+		knee = lerpf(knee, -1.05 if side < 0 else -0.3, st_b)
+		knee -= land_b * 0.7
+		thigh += land_b * 0.3
 		var leg := _bp("leg%d" % side)
-		leg.rotation = Vector3(thigh, 0.0, side * lerpf(0.03, 0.16, sb))
+		leg.rotation = Vector3(thigh, 0.0, side * lerpf(0.03, 0.24, sb))
 		_bp("knee%d" % side).rotation.x = knee
 		_bp("shoe%d" % side).rotation.x = shoe_r
-		# Braco em oposicao a perna do mesmo lado, cotovelo com atraso
-		var arm_r := lerpf(sin(anim_t * 1.6 + side) * 0.07, -s * 0.78 - 0.08, rb)
+		# Braço em oposição à perna do mesmo lado, cotovelo com atraso
+		var arm_r := lerpf(sin(anim_t * 1.6 + side) * 0.07, -s * 0.85 - 0.08, rb)
 		var elbow := lerpf(0.28, 0.88 - 0.34 * sin(ph - 0.5), rb)
-		arm_r = lerpf(arm_r, 2.35 + sin(anim_t * 9.0 + side * 2.0) * 0.18 * fall_b, ab)
-		elbow = lerpf(elbow, 0.4, ab)
-		arm_r = lerpf(arm_r, -0.95 if side < 0 else -0.7, sb)
-		elbow = lerpf(elbow, 0.3, sb)
-		arm_r -= land_b * 0.5
-		elbow += land_b * 0.4
+		# Ar (C6): subindo braços p/ cima abertos (2,55); caindo abrem em
+		# "asa" p/ frear (1,80 + oscilação). Antes do ápice pelo blend k18.
+		arm_r = lerpf(arm_r, lerpf(2.55, 1.8, fall_b)
+			+ sin(anim_t * 10.0 + side * 2.0) * 0.14 * fall_b, ab)
+		elbow = lerpf(elbow, lerpf(0.28, 0.58, fall_b), ab)
+		# Deslize: braços p/ trás apoiando, abertos.
+		arm_r = lerpf(arm_r, -1.18 if side < 0 else -0.88, sb)
+		elbow = lerpf(elbow, 0.18, sb)
+		# Tropeço: um braço voa p/ cima, outro p/ trás (moinho travado).
+		arm_r = lerpf(arm_r, 2.7 if side < 0 else -1.35, st_b)
+		elbow = lerpf(elbow, 0.35 if side < 0 else 0.9, st_b)
+		arm_r -= land_b * 0.45
+		elbow += land_b * 0.35
+		var arm_z: float = side * lerpf(lerpf(0.16, 0.1, rb),
+			lerpf(0.7, 0.95, fall_b), ab) + side * sb * 0.38 + side * st_b * 0.55
+		# C3: braço do lado externo (contrário ao movimento) abre +0,35 rad
+		# durante a troca e volta; o interno recolhe um pouco.
+		if lane_dir != 0:
+			var lane_arm := anim_lane_b * (1.0 - ab * 0.5) * (1.0 - sb) \
+				* (1.0 - st_b)
+			if side == -lane_dir:
+				arm_z += side * 0.35 * lane_arm
+			else:
+				arm_z -= side * 0.12 * lane_arm
 		var arm := _bp("arm%d" % side)
-		arm.rotation = Vector3(arm_r, 0.0,
-			side * lerpf(lerpf(0.16, 0.13, rb), 0.55, ab) + side * sb * 0.25)
+		arm.rotation = Vector3(arm_r, 0.0, arm_z)
 		_bp("elbow%d" % side).rotation.x = elbow
-		# Orelha, mecha lateral e cordao do capuz (movimento secundario)
+		# Orelha, mecha lateral e cordão do capuz (secundário, C7: ×0,70
+		# nas oscilações e no lag; pose base mantida)
 		var ear := _bp("ear%d" % side)
-		ear.rotation = Vector3(-0.06 + sin(p * 2.0 + side) * 0.07 * rb + anim_lag * 0.45,
-			0.0, -side * 0.22 + sin(p + side * 1.7) * 0.05 * rb)
+		ear.rotation = Vector3(-0.06
+			+ (sin(p * 2.0 + side) * 0.07 * rb + anim_lag * 0.45) * SECONDARY_AMP,
+			0.0, -side * 0.22 + sin(p + side * 1.7) * 0.05 * rb * SECONDARY_AMP)
 		var lock := _bp("lock%d" % side)
-		lock.rotation = Vector3(-0.12 * rb + sin(p * 1.3 + side * 2.1) * 0.12 * rb + anim_lag * 0.55,
-			0.0, side * (0.06 + absf(sin(p)) * 0.08 * rb))
+		lock.rotation = Vector3(-0.12 * rb
+			+ (sin(p * 1.3 + side * 2.1) * 0.12 * rb
+			+ anim_lag * 0.55) * SECONDARY_AMP,
+			0.0, side * (0.06 + absf(sin(p)) * 0.08 * rb * SECONDARY_AMP))
 		_bp("string%d" % side).rotation.x = lerpf(0.05,
-			-0.32 + sin(p - 0.8 + side) * 0.3, rb) + anim_lag * 0.7
+			-0.32 + sin(p - 0.8 + side) * 0.3 * SECONDARY_AMP, rb) \
+			+ anim_lag * 0.7 * SECONDARY_AMP
 
-	# ---- tronco, quadril, cabeca ----
+	# ---- tronco, quadril, cabeça ----
 	var hips := _bp("hips")
-	hips.rotation = Vector3(lerpf(0.0, -0.06, rb) + sb * 0.25,
-		-sin(p) * 0.1 * rb, sin(p) * 0.04 * rb)
+	# Deslize abaixa o quadril de verdade (0,92 -> 0,56), não só inclina o rig:
+	# altura total cai p/ ~45% do normal (era ~68%).
+	hips.position.y = 0.92 - sb * 0.36 - land_b * 0.09 - st_b * 0.1 \
+		+ rec_b * 0.04
+	hips.rotation = Vector3(lerpf(0.0, -0.06, rb) + sb * 0.12 + st_b * 0.18,
+		-sin(p) * 0.12 * rb * (1.0 - sb) + sb * 0.24 + st_b * 0.38,
+		sin(p) * 0.05 * rb - anim_roll * 0.15)
 	var spine := _bp("spine")
 	spine.rotation = Vector3(
-		lerpf(sin(anim_t * 1.8) * 0.03, -0.16 - speed_b * 0.1, rb)
-			+ ab * lerpf(-0.08, 0.14, fall_b) + sb * 0.3 + land_b * 0.3,
-		sin(p) * 0.14 * rb, sin(p) * 0.05 * rb)
+		lerpf(sin(anim_t * 1.8) * 0.03, -0.18 - speed_b * 0.1, rb)
+			+ ab * lerpf(0.06, -0.2, fall_b) + sb * 0.32 + land_b * 0.22
+			- rec_b * 0.14 - st_b * 0.48,
+		sin(p) * 0.15 * rb * (1.0 - sb) + st_b * 0.3,
+		sin(p) * 0.06 * rb + anim_roll * 0.35)
 	var breath := 1.0 + sin(anim_t * 1.8) * 0.018 * (1.0 - rb)
 	spine.scale = Vector3(breath, 1.0, breath)
-	var lane_dx: float = LANES[lane] - player.position.x
-	anim_yaw = lerpf(anim_yaw, clampf(lane_dx * 0.16, -0.4, 0.4), minf(delta * 10.0, 1.0))
 	var head := _bp("head")
 	head.rotation = Vector3(
-		lerpf(sin(anim_t * 0.9) * 0.05, 0.12, rb) - ab * 0.1 - sb * 0.38 - land_b * 0.2,
-		-sin(p) * 0.08 * rb - anim_yaw * 0.7 + sin(anim_t * 0.6) * 0.14 * (1.0 - rb),
-		sin(p) * 0.04 * rb)
+		lerpf(sin(anim_t * 0.9) * 0.05, 0.14, rb)
+			+ ab * lerpf(0.14, -0.18, fall_b) - sb * 0.55 - land_b * 0.14
+			+ st_b * 0.42 - rec_b * 0.08,
+		-sin(p) * 0.08 * rb - anim_yaw * 0.7
+			+ sin(anim_t * 0.6) * 0.14 * (1.0 - rb) + st_b * 0.35,
+		sin(p) * 0.04 * rb - anim_roll * 0.45)
 	# Piscar
 	var blink := 0.12 if fmod(anim_t, 3.7) < 0.09 else 1.0
 	for side in [-1, 1]:
@@ -1581,42 +1746,68 @@ func _animate_player(delta: float) -> void:
 
 	# ---- rig: bob, squash & stretch, deslize, giro de pista ----
 	var rig := _bp("rig")
-	var bob := absf(sin(p)) * 0.075 * rb * (1.0 - ab) * (1.0 - sb)
+	var bob := absf(sin(p)) * (0.07 + speed_b * 0.02) * rb * (1.0 - ab) \
+		* (1.0 - sb) * (1.0 - st_b * 0.7)
 	bob += sin(anim_t * 1.8) * 0.02 * (1.0 - rb)
-	rig.position.y = bob - sb * 0.3 - land_b * 0.14
-	var stretch := clampf(absf(velocity_y) * 0.006, 0.0, 0.09) * ab
-	var sy := 1.0 + stretch - land_b * 0.2 - sb * 0.1
-	var sxz := 1.0 - stretch * 0.6 + land_b * 0.14 + sb * 0.05
+	rig.position.y = bob - sb * 0.18 - land_b * 0.07 - st_b * 0.06 \
+		+ rec_b * 0.05 + land_recover * 0.03
+	# C5: stretch no ar máx. 6% (era 9%); squash de pouso 13% (era 20% no
+	# rig SOMADO a 16% no player = ~33% — o do player sai no Bloco 4).
+	# sxz compensa ~0,7 do sy (volume), proporcional.
+	var stretch := clampf(absf(velocity_y) * 0.0045, 0.0, AIR_STRETCH_MAX) * ab \
+		+ land_recover * 0.025 + rec_b * 0.035
+	var sy := 1.0 + stretch - land_b * LAND_SQUASH - sb * 0.12 - st_b * 0.06
+	var sxz := 1.0 - stretch * 0.55 + land_b * 0.09 + sb * 0.05 + st_b * 0.04
 	rig.scale = Vector3(sxz, sy, sxz)
-	rig.rotation = Vector3(sb * 0.48, -anim_yaw, 0.0)
+	rig.rotation = Vector3(sb * 0.52 + st_b * 0.22, -anim_yaw + sb * 0.12, 0.0)
 	player.rotation.x = 0.0
-	player.rotation.z = clampf(lane_dx * -0.14, -0.3, 0.3)
+	player.rotation.z = anim_roll + st_b * 0.16
 
-	# ---- cachecol, cauda, cabelo traseiro, mochila, chaveiro ----
+	# ---- cachecol, cauda, cabelo traseiro, mochila, chaveiro (C7: −30%) ----
+	# O vento base (pose) fica; oscilação e lag multiplicam por SECONDARY_AMP.
 	var wind := rb * (0.22 + speed_b * 0.2)
 	var scarf := _bp("scarf")
-	scarf.rotation = Vector3(lerpf(0.5, -0.1 - wind, rb) + sin(p * 1.4) * 0.2 * rb + anim_lag * 0.85,
-		sin(p * 0.9) * 0.14 * rb, 0.0)
-	_bp("scarf2").rotation = Vector3((1.0 - rb) * 0.3 + sin(p * 1.4 - 0.9) * 0.3 * rb + anim_lag * 0.6,
-		sin(p * 0.9 - 0.7) * 0.2 * rb, 0.0)
-	_bp("scarf3").rotation = Vector3((1.0 - rb) * 0.25 + sin(p * 1.4 - 1.8) * 0.38 * rb + anim_lag * 0.45,
-		sin(p * 0.9 - 1.4) * 0.26 * rb, 0.0)
-	_bp("scarf_b").rotation = Vector3(lerpf(0.55, -0.06 - wind * 0.8, rb) + sin(p * 1.4 + 1.2) * 0.24 * rb + anim_lag * 0.8,
-		sin(p * 0.9 + 1.0) * 0.18 * rb, 0.0)
+	scarf.rotation = Vector3(lerpf(0.5, -0.1 - wind, rb)
+		+ (sin(p * 1.4) * 0.2 * rb + anim_lag * 0.85) * SECONDARY_AMP,
+		sin(p * 0.9) * 0.14 * rb * SECONDARY_AMP, 0.0)
+	_bp("scarf2").rotation = Vector3((1.0 - rb) * 0.3
+		+ (sin(p * 1.4 - 0.9) * 0.3 * rb + anim_lag * 0.6) * SECONDARY_AMP,
+		sin(p * 0.9 - 0.7) * 0.2 * rb * SECONDARY_AMP, 0.0)
+	_bp("scarf3").rotation = Vector3((1.0 - rb) * 0.25
+		+ (sin(p * 1.4 - 1.8) * 0.38 * rb + anim_lag * 0.45) * SECONDARY_AMP,
+		sin(p * 0.9 - 1.4) * 0.26 * rb * SECONDARY_AMP, 0.0)
+	_bp("scarf_b").rotation = Vector3(lerpf(0.55, -0.06 - wind * 0.8, rb)
+		+ (sin(p * 1.4 + 1.2) * 0.24 * rb + anim_lag * 0.8) * SECONDARY_AMP,
+		sin(p * 0.9 + 1.0) * 0.18 * rb * SECONDARY_AMP, 0.0)
 	var tail_curve := [0.3, 0.02, -0.4]
 	for i in range(3):
 		var seg := _bp("tail%d" % (i + 1))
-		seg.rotation = Vector3(tail_curve[i] - wind * 0.5 + sin(p * 1.2 - i * 0.8) * 0.12 * rb + anim_lag * 0.4,
-			sin(p - i * 0.85) * (0.16 + i * 0.07) * rb + sin(anim_t * 1.4 - i) * 0.1 * (1.0 - rb), 0.0)
+		seg.rotation = Vector3(tail_curve[i] - wind * 0.5
+			+ (sin(p * 1.2 - i * 0.8) * 0.12 * rb
+			+ anim_lag * 0.4) * SECONDARY_AMP,
+			(sin(p - i * 0.85) * (0.16 + i * 0.07) * rb
+			+ sin(anim_t * 1.4 - i) * 0.1 * (1.0 - rb)) * SECONDARY_AMP, 0.0)
 	var hair_back: Array = body_parts["hair_back"]
 	for i in range(hair_back.size()):
 		(hair_back[i] as Node3D).rotation.x = -0.08 - wind * 0.6 \
-			+ sin(p * 1.3 + i * 0.9) * 0.1 * rb + anim_lag * 0.5
+			+ (sin(p * 1.3 + i * 0.9) * 0.1 * rb
+			+ anim_lag * 0.5) * SECONDARY_AMP
 	var pack := _bp("backpack_group")
-	pack.position.y = 0.18 + sin(p * 2.0 - 0.9) * 0.03 * rb - land_b * 0.05
-	pack.rotation.x = sin(p - 0.9) * 0.06 * rb + anim_lag * 0.25
-	_bp("charm").rotation = Vector3(sin(p * 1.6 - 1.4) * 0.45 * rb + anim_lag * 0.8,
-		0.0, sin(p * 1.3 - 1.0) * 0.35 * rb)
+	pack.position.y = 0.18 + sin(p * 2.0 - 0.9) * 0.021 * rb - land_b * 0.04
+	pack.rotation.x = (sin(p - 0.9) * 0.06 * rb + anim_lag * 0.25) \
+		* SECONDARY_AMP
+	_bp("charm").rotation = Vector3(
+		(sin(p * 1.6 - 1.4) * 0.45 * rb + anim_lag * 0.8) * SECONDARY_AMP,
+		0.0, sin(p * 1.3 - 1.0) * 0.35 * rb * SECONDARY_AMP)
+
+
+
+
+## ----------------------------------------------------------------------------
+## BLOCO 5 — _jump E _slide
+## Substitui as linhas 1789–1806 do main.gd (as duas funções inteiras).
+## _move muda no Bloco 7 (easing da troca de faixa).
+## ----------------------------------------------------------------------------
 
 func _process(delta: float) -> void:
 	var real_delta := delta / maxf(Engine.time_scale, 0.001)
@@ -1662,6 +1853,7 @@ func _process(delta: float) -> void:
 	_fx_update(real_delta)
 	if not alive:
 		_animate_player(delta)
+		_update_camera(delta)
 		return
 	speed = minf(speed + delta * 0.4, 36.0)
 	distance += speed * delta
@@ -1675,12 +1867,6 @@ func _process(delta: float) -> void:
 	buffer_t = maxf(buffer_t - delta, 0.0)
 	if buffer_t <= 0.0:
 		input_buffer = ""
-	cam.fov = lerpf(cam.fov, 66.0 + (speed - 15.0) * 0.55 + fov_kick, minf(delta * 2.0, 1.0))
-	if shake > 0.0:
-		shake = maxf(shake - delta * 1.8, 0.0)
-		cam.position.y = 4.7 + rng.randf_range(-shake, shake) * 0.35
-	else:
-		cam.position.y = 4.7
 	player.visible = invuln_t <= 0.0 or int(invuln_t * 10.0) % 2 == 0
 	if stumble_cd > 4.6:
 		chaser_t = maxf(chaser_t, 2.2)
@@ -1688,7 +1874,7 @@ func _process(delta: float) -> void:
 	chaser.visible = chaser_t > 0.0
 	if chaser.visible:
 		chaser.position.x = lerpf(chaser.position.x, player.position.x * 0.85, minf(delta * 5.0, 1.0))
-		chaser.position.z = lerpf(chaser.position.z, 3.4 if chaser_t > 1.2 else 6.5, minf(delta * 2.2, 1.0))
+		chaser.position.z = lerpf(chaser.position.z, 1.9 if chaser_t > 1.2 else 3.1, minf(delta * 2.2, 1.0))
 		chaser.position.y = absf(sin(run_time * 1.15)) * 0.12
 	var new_scenario := int(distance / 600.0) % 3
 	if new_scenario != scenario:
@@ -1696,26 +1882,25 @@ func _process(delta: float) -> void:
 		_apply_scenario(scenario)
 		if sun_disc: sun_disc.visible = scenario != 2
 		if sun_halo: sun_halo.visible = scenario != 2
-	player.position.x = lerpf(player.position.x, LANES[lane], minf(delta * 17.0, 1.0))
+	_update_lane(delta)
 	if player.position.y > 0.0 or velocity_y > 0.0:
-		velocity_y -= GRAVITY * (0.72 if velocity_y > 0.0 else 1.45) * delta
+		velocity_y -= GRAVITY * (GRAVITY_UP_MULT if velocity_y > 0.0 else GRAVITY_DOWN_MULT) * delta
 		var fall := velocity_y
 		player.position.y = maxf(player.position.y + velocity_y * delta, 0.0)
 		if player.position.y == 0.0:
 			if fall < -6.0:
 				_fx_dust(player.position + Vector3(0, 0.1, 0.35), clampf(-fall / 14.0, 0.5, 1.0))
-				land_squash = 0.16
-				if fall < -14.0:
+				if fall < -20.0:
 					shake = maxf(shake, 0.12)
 			velocity_y = 0.0
+			if input_buffer == "jump":
+				input_buffer = ""
+				buffer_t = 0.0
+				_jump()
 	if sliding > 0.0:
 		sliding -= delta
-	var target_y := 1.0 - land_squash
-	player.scale.y = lerpf(player.scale.y, target_y, minf(delta * 16.0, 1.0))
-	player.scale.x = 1.0 + land_squash * 0.6
-	player.scale.z = 1.0 + land_squash * 0.6
 	_animate_player(delta)
-	cam.position.x = lerpf(cam.position.x, player.position.x * 0.5, minf(delta * 8.0, 1.0))
+	_update_camera(delta)
 	_update_blinkers(delta)
 	spawn_timer -= delta
 	if spawn_timer <= 0.0:
@@ -1783,26 +1968,103 @@ func _process(delta: float) -> void:
 		_update_hud()
 
 func _move(dir: int) -> void:
-	if alive:
-		lane = clampi(lane + dir, 0, 2)
+	if not alive or paused:
+		return
+	var new_lane := clampi(lane + dir, 0, 2)
+	if new_lane == lane:
+		return
+	lane = new_lane
+	lane_from_x = player.position.x
+	lane_move_dir = dir
+	var dist := absf(LANES[lane] - lane_from_x)
+	lane_dur = clampf(LANE_CHANGE_TIME * dist / 2.2, 0.1, LANE_CHANGE_TIME)
+	lane_t = 0.0
 
 func _jump() -> void:
-	if alive and player.position.y <= 0.08:
-		sliding = 0.0
-		velocity_y = JUMP_VELOCITY * (1.32 if sneakers_t > 0.0 else 1.0)
-		player.position.y = 0.02
-		sfx.jump.play()
-		_fx_dust(player.position + Vector3(0, 0.1, 0.35), 0.6)
-		_fx_ghost()
+	if not alive or paused:
+		return
+	if player.position.y > 0.08:
+		# No ar: guarda no buffer (0,18 s). Se pousar dentro da janela,
+		# pula no frame do pouso (Bloco 4); swipe cedo demais expira.
+		# Antes o comando era simplesmente perdido.
+		input_buffer = "jump"
+		buffer_t = INPUT_BUFFER_TIME
+		return
+	sliding = 0.0 # cancela o deslize (mantido)
+	anim_slide_recover_t = 9.0
+	# C1: 11,0 (tênis ×1,32 mantido, proporcional: total 0,878 s).
+	velocity_y = JUMP_VELOCITY * (1.32 if sneakers_t > 0.0 else 1.0)
+	player.position.y = 0.02
+	sfx.jump.play()
+	_fx_dust(player.position + Vector3(0, 0.1, 0.35), 0.6)
+	_fx_ghost()
 
 func _slide() -> void:
-	if alive:
+	if alive and not paused:
 		if player.position.y > 0.1:
-			velocity_y = -24.0
-		sliding = 0.7
+			velocity_y = -24.0 # slam mantido: do ápice (2,22) toca em ~0,09 s
+		sliding = SLIDE_TIME # C2: 0,55 s (era 0,7)
 		sfx.slide.pitch_scale = 1.0
 		sfx.slide.play()
 		_fx_dust(player.position + Vector3(0, 0.1, 0.4), 0.9)
+
+
+## ----------------------------------------------------------------------------
+## BLOCO 6 — HOOKS (inserções pontuais)
+## ----------------------------------------------------------------------------
+## 6a. Em _start_run, depois da linha 1377 (`anim_air_blend = 0.0`), adicionar:
+##     anim_roll = 0.0
+##     anim_lane_b = 0.0
+##     anim_land_t = 9.0
+##     anim_stumble_t = 9.0
+##     anim_slide_recover_t = 9.0
+##     anim_was_sliding = false
+##     lane_t = 1.0
+##     lane_move_dir = 0
+##     input_buffer = ""
+##     buffer_t = 0.0
+##     touch_index = -1
+##
+## 6b. Em _hit, no ramo do escudo (linhas 1414–1423), depois de
+##     `invuln_t = 1.6`, adicionar (tropeço curto ao quebrar o escudo):
+##     anim_stumble_dur = 0.32
+##     anim_stumble_t = 0.0
+##
+## 6c. Em _hit, no ramo do tropeço (linhas 1424–1432), depois de
+##     `invuln_t = 1.4`, adicionar (pose de tropeço de 0,55 s, C6/C8):
+##     anim_stumble_dur = 0.55
+##     anim_stumble_t = 0.0
+##
+## Nada mais muda: colisões, padrões, HUD, câmera (posição/FOV = frente B),
+## personagem (peças/outline = frente A) ficam como estão.
+
+
+## ----------------------------------------------------------------------------
+## BLOCO 7 — FÍSICA DO TOQUE / SWIPE (comportamento medido, código nosso)
+## Substitui: _move (linhas 1785–1787), _handle_swipe (1807–1817) e
+## _unhandled_input (1820–1858) do main.gd. _update_lane é função nova
+## (colar junto do _move). O decaimento do buffer já existe no _process
+## (linhas 1675–1677) e passa a ser usado de verdade.
+##
+## Comportamento-alvo (medido nos vídeos + padrão do gênero):
+##  - limiar curto (26 px = 3,6% da largura de 720) e disparo DURANTE o
+##    drag, no frame em que cruza o limiar — nunca espera soltar o dedo.
+##    Latência = só o tempo do dedo percorrer 26 px;
+##  - um gesto = uma ação: depois de disparar, trava até soltar. Antes o
+##    código resetava touch_start e um swipe longo disparava 2 trocas de
+##    faixa (pular a faixa do meio). Ação seguinte = soltar e swipe novo,
+##    que pode ser imediato;
+##  - diagonal ambígua (eixos a menos de 15% um do outro) espera até 44 px
+##    p/ decidir pelo eixo dominante, em vez de chutar no limiar;
+##  - só o primeiro dedo conta (multi-touch não rouba o gesto);
+##  - toque curto (< 26 px, < 0,25 s) = pulo, se TAP_JUMP; segurar e soltar
+##    não faz nada;
+##  - pulo no ar entra no buffer de 0,18 s (Bloco 5) e executa no pouso;
+##  - troca de faixa com easing de duração fixa 0,20 s (ease-out cúbico:
+##    50% em 0,041 s, 87,5% em 0,10 s, 100% em 0,20 s, sem cauda).
+##    Swipe novo no meio da troca redireciona na hora a partir da posição
+##    atual, com duração proporcional à distância que falta.
+## ----------------------------------------------------------------------------
 
 func _handle_swipe(swipe: Vector2) -> void:
 	if not alive:
@@ -1827,35 +2089,23 @@ func _unhandled_input(event: InputEvent) -> void:
 			KEY_DOWN, KEY_S: _slide()
 	elif event is InputEventScreenTouch:
 		if event.pressed:
-			touch_start = event.position
-			touch_active = true
-			swipe_done = false
-		else:
-			if touch_active and not swipe_done:
-				_handle_swipe(event.position - touch_start)
-			touch_active = false
+			if touch_index == -1: # só o primeiro dedo comanda
+				touch_index = event.index
+				_touch_press(event.position)
+		elif event.index == touch_index:
+			_touch_release(event.position)
 	elif event is InputEventScreenDrag:
-		if touch_active:
-			var drag: Vector2 = event.position - touch_start
-			if drag.length() >= 28.0:
-				_handle_swipe(drag)
-				touch_start = event.position
-				swipe_done = true
+		if event.index == touch_index:
+			_touch_drag(event.position)
 	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
 		if event.pressed:
-			touch_start = event.position
-			touch_active = true
-			swipe_done = false
-		else:
-			if touch_active and not swipe_done:
-				_handle_swipe(event.position - touch_start)
-			touch_active = false
-	elif event is InputEventMouseMotion and touch_active:
-		var mdrag: Vector2 = event.position - touch_start
-		if mdrag.length() >= 28.0:
-			_handle_swipe(mdrag)
-			touch_start = event.position
-			swipe_done = true
+			if touch_index == -1:
+				touch_index = -2 # mouse ocupa o "dedo primário" no desktop
+				_touch_press(event.position)
+		elif touch_index == -2:
+			_touch_release(event.position)
+	elif event is InputEventMouseMotion and touch_index == -2:
+		_touch_drag(event.position)
 
 func _outline_pass(amount: float) -> StandardMaterial3D:
 	var outline := StandardMaterial3D.new()
@@ -1961,45 +2211,15 @@ func _merged_material(glow: bool) -> StandardMaterial3D:
 		_detail_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	return _detail_mat
 
-func _merged(parent: Node3D, boxes: Array, glow := false, range_end := 95.0) -> MeshInstance3D:
+func _merged(parent: Node3D, boxes: Array, glow := false, range_end := 95.0,
+		shadow := false) -> MeshInstance3D:
 	if boxes.is_empty():
 		return null
-	var verts := PackedVector3Array()
-	var normals := PackedVector3Array()
-	var colors := PackedColorArray()
-	var indices := PackedInt32Array()
-	var signs := [Vector3(-1, -1, -1), Vector3(1, -1, -1), Vector3(1, 1, -1), Vector3(-1, 1, -1),
-		Vector3(-1, -1, 1), Vector3(1, -1, 1), Vector3(1, 1, 1), Vector3(-1, 1, 1)]
-	var faces := [[Vector3(1, 0, 0), 1, 5, 6, 2], [Vector3(-1, 0, 0), 4, 0, 3, 7],
-		[Vector3(0, 1, 0), 3, 2, 6, 7], [Vector3(0, -1, 0), 4, 5, 1, 0],
-		[Vector3(0, 0, 1), 5, 4, 7, 6], [Vector3(0, 0, -1), 0, 1, 2, 3]]
-	for b in boxes:
-		var center: Vector3 = b.p
-		var size: Vector3 = b.s
-		var col: Color = b.c
-		var basis := Basis.from_euler(Vector3(b.rx, b.ry, b.rz))
-		var base := verts.size()
-		for face in faces:
-			var n: Vector3 = face[0]
-			for k in range(1, 5):
-				var sg: Vector3 = signs[int(face[k])]
-				verts.append(center + basis * (sg * size * 0.5))
-				normals.append((basis * n).normalized())
-				colors.append(col)
-			indices.append_array(PackedInt32Array([base, base + 1, base + 2, base, base + 2, base + 3]))
-			base += 4
-	var arrays := []
-	arrays.resize(Mesh.ARRAY_MAX)
-	arrays[Mesh.ARRAY_VERTEX] = verts
-	arrays[Mesh.ARRAY_NORMAL] = normals
-	arrays[Mesh.ARRAY_COLOR] = colors
-	arrays[Mesh.ARRAY_INDEX] = indices
-	var mesh := ArrayMesh.new()
-	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 	var inst := MeshInstance3D.new()
-	inst.mesh = mesh
+	inst.mesh = _merged_mesh(boxes)
 	inst.material_override = _merged_material(glow)
-	inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if shadow \
+		else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	inst.visibility_range_end = range_end
 	inst.visibility_range_end_margin = 8.0
 	parent.add_child(inst)
@@ -2302,144 +2522,153 @@ func _make_street_detail(z: float) -> Node3D:
 func _build_background() -> void:
 	var root := Node3D.new()
 	add_child(root)
-	# --- Skyline distante (silhueta azul-violeta + janelinhas acesas) ---
 	var det: Array = []
 	var lit: Array = []
-	var sil_a := Color(0.42, 0.5, 0.78)
-	var sil_b := Color(0.55, 0.5, 0.82)
-	var x := -74.0
-	while x < 74.0:
-		var bw := rng.randf_range(6.0, 11.0)
-		var bh := rng.randf_range(13.0, 34.0) * (1.0 - absf(x) / 190.0)
-		var bz := -124.0 + rng.randf_range(-7.0, 7.0)
-		var col := sil_a.lerp(sil_b, rng.randf())
-		_mb(det, Vector3(x + bw * 0.5, bh * 0.5, bz), Vector3(bw, bh, 8.0), col)
-		_mb(det, Vector3(x + bw * 0.5, bh + 0.7, bz), Vector3(bw * 0.55, 1.4, 5.0),
-			col.darkened(0.12))
-		if rng.randf() < 0.4:
-			_mb(det, Vector3(x + bw * 0.5, bh + 3.2, bz), Vector3(0.22, 5.0, 0.22),
-				col.darkened(0.2))
-			_mb(lit, Vector3(x + bw * 0.5, bh + 5.8, bz), Vector3(0.5, 0.5, 0.5),
-				Color(1.0, 0.35, 0.35))
-		var cols := int(bw / 1.7)
-		var rows := int(bh / 2.6)
-		for cx in range(cols):
-			for ry2 in range(rows):
-				if rng.randf() < 0.26:
-					_mb(lit, Vector3(x + 1.1 + cx * 1.7, 2.2 + ry2 * 2.6, bz + 4.06),
-						Vector3(0.55, 0.78, 0.1), Color(1.0, 0.85, 0.55))
-		x += bw + rng.randf_range(0.5, 2.5)
-	# Fileiras laterais de predios distantes (fecham o horizonte nas bordas)
+	var mid_a := Color(0.3, 0.38, 0.66)
+	var mid_b := Color(0.42, 0.36, 0.68)
+	# Camada 2: fileiras laterais medias fechando as bordas.
 	for side in [-1, 1]:
-		for i in range(9):
-			var bz2 := -16.0 - i * 13.0 + rng.randf_range(-3.0, 3.0)
-			var bx: float = side * rng.randf_range(33.0, 47.0)
-			var bh2 := rng.randf_range(11.0, 26.0)
-			var col2 := sil_a.lerp(sil_b, rng.randf())
-			_mb(det, Vector3(bx, bh2 * 0.5, bz2), Vector3(9.0, bh2, 9.0), col2)
-			for ry3 in range(int(bh2 / 2.8)):
-				for cz2 in range(4):
-					if rng.randf() < 0.22:
-						_mb(lit, Vector3(bx - side * 4.56, 2.4 + ry3 * 2.8,
-							bz2 - 3.0 + cz2 * 2.0), Vector3(0.1, 0.78, 0.55),
-							Color(1.0, 0.85, 0.55))
-	_merged(root, det, false, 420.0)
-	_merged(root, lit, true, 420.0)
-	# --- Montanhas com neve (cones facetados) ---
-	var mounts := [[-60.0, -158.0, 44.0, 25.0], [-16.0, -168.0, 52.0, 32.0],
-		[30.0, -162.0, 47.0, 28.0], [70.0, -152.0, 38.0, 21.0]]
+		for i in range(10):
+			var bz := -14.0 - i * 12.0 + rng.randf_range(-2.5, 2.5)
+			var bx: float = side * rng.randf_range(20.0, 31.0)
+			var bh := rng.randf_range(11.0, 24.0)
+			var col := mid_a.lerp(mid_b, rng.randf())
+			_mb(det, Vector3(bx, bh * 0.5, bz), Vector3(10.0, bh, 10.0), col)
+			_mb(det, Vector3(bx, bh + 0.6, bz), Vector3(6.0, 1.2, 6.0),
+				col.darkened(0.14))
+			# Copa sakura entre os predios medios.
+			if i % 2 == 0:
+				_msph(det, Vector3(side * 16.5, rng.randf_range(4.5, 6.5), bz + 5.0),
+					rng.randf_range(2.6, 3.6), SAKURA_SHADE.darkened(0.12),
+					Vector3(1.15, 0.8, 1.15))
+			for ry in range(int(bh / 2.8)):
+				for cz in range(4):
+					if rng.randf() < 0.2:
+						_mb(lit, Vector3(bx - side * 5.06, 2.4 + ry * 2.8,
+							bz - 3.0 + cz * 2.0), Vector3(0.1, 0.78, 0.55),
+							Color(1.0, 0.82, 0.52))
+	# Camada 3: skyline distante.
+	var x := -78.0
+	while x < 78.0:
+		var bw := rng.randf_range(6.0, 11.0)
+		var bh2 := rng.randf_range(14.0, 34.0) * (1.0 - absf(x) / 200.0)
+		var bz2 := -128.0 + rng.randf_range(-7.0, 7.0)
+		var col2 := mid_a.lerp(mid_b, rng.randf()).lightened(0.08)
+		_mb(det, Vector3(x + bw * 0.5, bh2 * 0.5, bz2), Vector3(bw, bh2, 8.0), col2)
+		_mb(det, Vector3(x + bw * 0.5, bh2 + 0.7, bz2),
+			Vector3(bw * 0.55, 1.4, 5.0), col2.darkened(0.12))
+		if rng.randf() < 0.4:
+			_mb(det, Vector3(x + bw * 0.5, bh2 + 3.2, bz2),
+				Vector3(0.22, 5.0, 0.22), col2.darkened(0.2))
+			_msph(lit, Vector3(x + bw * 0.5, bh2 + 5.8, bz2), 0.32,
+				Color(1.0, 0.32, 0.32))
+		for cx in range(int(bw / 1.7)):
+			for ry2 in range(int(bh2 / 2.6)):
+				if rng.randf() < 0.24:
+					_mb(lit, Vector3(x + 1.1 + cx * 1.7, 2.2 + ry2 * 2.6,
+						bz2 + 4.06), Vector3(0.55, 0.78, 0.1),
+						Color(1.0, 0.82, 0.52))
+		x += bw + rng.randf_range(0.5, 2.5)
+	# Montanhas com neve, fundidas nos mesmos arrays.
+	var mounts := [[-62.0, -162.0, 46.0, 26.0], [-16.0, -172.0, 54.0, 33.0],
+		[32.0, -166.0, 49.0, 29.0], [72.0, -156.0, 40.0, 22.0]]
 	for m in mounts:
-		_cylinder(root, 0.6, m[2], m[3], Vector3(m[0], m[3] * 0.5 - 1.5, m[1]),
-			Color(0.45, 0.52, 0.8), Vector3.ZERO, 7, 0.0, false)
-		_cylinder(root, 0.5, m[2] * 0.33, m[3] * 0.34,
-			Vector3(m[0], m[3] - 1.5 - m[3] * 0.17, m[1]),
-			Color(0.97, 0.94, 1.0), Vector3.ZERO, 7, 0.0, false)
-	# --- Sol com halo (alinhado ao lado da luz direcional) ---
+		_mcyl(det, Vector3(m[0], m[3] * 0.5 - 1.5, m[1]), 0.6, m[2], m[3],
+			Color(0.36, 0.44, 0.72))
+		_mcyl(det, Vector3(m[0], m[3] - 1.5 - m[3] * 0.17, m[1]),
+			0.5, m[2] * 0.33, m[3] * 0.34, Color(0.94, 0.92, 1.0))
+	_merged(root, det, false, 420.0, false)
+	_merged(root, lit, true, 420.0, false)
+	# Sol + 1 halo (sem outline).
 	sun_disc = _blob(root, 6.0, Vector3(-28, 50, -152), Color(1.0, 0.88, 0.55),
 		Vector3.ONE, 2.2, false)
-	for halo_r in [13.0, 21.0]:
-		var halo_mat := StandardMaterial3D.new()
-		halo_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		halo_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		halo_mat.albedo_color = Color(1.0, 0.85, 0.5, 0.15 if halo_r < 15.0 else 0.07)
-		halo_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-		halo_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
-		var halo := MeshInstance3D.new()
-		halo.mesh = _blob_mesh
-		halo.material_override = halo_mat
-		halo.position = sun_disc.position
-		halo.scale = Vector3(halo_r, halo_r, halo_r)
-		halo.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		root.add_child(halo)
-		sun_halo = halo
-	# --- Nuvens anime (topo branco, base lavanda) ---
-	for i in range(11):
+	sun_disc.material_override = _mat(Color(1.0, 0.88, 0.55), 2.2, 0.0, 0.0)
+	var halo_mat := StandardMaterial3D.new()
+	halo_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	halo_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	halo_mat.albedo_color = Color(1.0, 0.85, 0.5, 0.13)
+	halo_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	halo_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	var halo := MeshInstance3D.new()
+	halo.mesh = _blob_mesh
+	halo.material_override = halo_mat
+	halo.position = sun_disc.position
+	halo.scale = Vector3(16, 16, 16)
+	halo.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(halo)
+	sun_halo = halo
+	# Nuvens anime: 2 camadas fundidas que derivam (clouds do _process).
+	for layer in range(2):
 		var cloud := Node3D.new()
-		cloud.position = Vector3(rng.randf_range(-58, 58), rng.randf_range(17, 31),
-			rng.randf_range(-128, -48))
+		cloud.position = Vector3(0, 0, -78.0 - layer * 34.0)
 		root.add_child(cloud)
-		for j in range(6):
-			var px := -4.2 + j * 1.7 + rng.randf_range(-0.4, 0.4)
-			var pr := rng.randf_range(1.7, 3.1) * (1.15 - absf(px) / 9.0)
-			_blob(cloud, pr, Vector3(px, rng.randf_range(0.1, 0.8), rng.randf_range(-0.7, 0.7)),
-				Color(1.0, 1.0, 1.0), Vector3(1.35, 0.52, 0.85), 0.18, false)
-			_blob(cloud, pr * 0.92, Vector3(px, -0.55, 0.25), Color(0.82, 0.84, 0.98),
-				Vector3(1.35, 0.42, 0.85), 0.1, false)
+		var carr: Array = []
+		for i in range(7):
+			var cx3 := -58.0 + i * 18.0 + rng.randf_range(-4.0, 4.0)
+			var cy3 := rng.randf_range(20.0, 31.0) + layer * 3.0
+			for j in range(5):
+				var px := cx3 - 3.6 + j * 1.8 + rng.randf_range(-0.4, 0.4)
+				var pr := rng.randf_range(1.7, 3.0) * (1.15 - absf(px - cx3) / 9.0)
+				_msph(carr, Vector3(px, cy3 + rng.randf_range(0.1, 0.8),
+					rng.randf_range(-0.7, 0.7)), pr, Color(1.0, 0.99, 1.0),
+					Vector3(1.35, 0.52, 0.85))
+				_msph(carr, Vector3(px, cy3 - 0.55, 0.25), pr * 0.92,
+					Color(0.78, 0.8, 0.96), Vector3(1.35, 0.42, 0.85))
+		_merged(cloud, carr, true, 420.0, false)
 		clouds.append(cloud)
-	# --- Roda-gigante distante (marco da cidade) ---
+	# Roda-gigante: pernas fundidas + roda assada em 2 draws (gira no _process).
 	var wheel_root := Node3D.new()
-	wheel_root.position = Vector3(26, 21, -128)
+	wheel_root.position = Vector3(27, 21, -130)
 	root.add_child(wheel_root)
 	var legs: Array = []
-	_mb(legs, Vector3(-4.6, -9.5, 0), Vector3(0.55, 21.0, 0.55), Color(0.5, 0.45, 0.75), 0.42)
-	_mb(legs, Vector3(4.6, -9.5, 0), Vector3(0.55, 21.0, 0.55), Color(0.5, 0.45, 0.75), -0.42)
-	_merged(wheel_root, legs, false, 420.0)
+	_mb(legs, Vector3(-4.6, -9.5, 0), Vector3(0.55, 21.0, 0.55),
+		Color(0.42, 0.38, 0.68), 0.42)
+	_mb(legs, Vector3(4.6, -9.5, 0), Vector3(0.55, 21.0, 0.55),
+		Color(0.42, 0.38, 0.68), -0.42)
+	_merged(wheel_root, legs, false, 420.0, false)
 	wheel = Node3D.new()
 	wheel_root.add_child(wheel)
-	var torus := MeshInstance3D.new()
-	var tm := TorusMesh.new()
-	tm.inner_radius = 10.7
-	tm.outer_radius = 11.35
-	tm.rings = 48
-	tm.ring_segments = 10
-	torus.mesh = tm
-	torus.material_override = _mat(Color(0.92, 0.55, 0.78), 0.3)
-	torus.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	wheel.add_child(torus)
 	var wdet: Array = []
 	var wlit: Array = []
+	for i in range(36):   # aro em segmentos fundidos
+		var ang := TAU * float(i) / 36.0
+		_mb(wdet, Vector3(cos(ang) * 11.0, sin(ang) * 11.0, 0),
+			Vector3(0.34, 2.0, 0.34), Color(0.85, 0.42, 0.66), ang)
 	for i in range(8):
-		_mb(wdet, Vector3.ZERO, Vector3(0.28, 21.4, 0.28), Color(0.75, 0.7, 0.95),
-			float(i) * PI / 8.0)
-	var cabin_cols := [Color(0.95, 0.45, 0.5), Color(0.35, 0.75, 0.98),
-		Color(0.98, 0.8, 0.3), Color(0.5, 0.9, 0.55), Color(0.8, 0.55, 0.95)]
+		_mb(wdet, Vector3.ZERO, Vector3(0.28, 21.4, 0.28),
+			Color(0.68, 0.62, 0.9), float(i) * PI / 8.0)
+	var cabin_cols := [Color(0.9, 0.36, 0.42), Color(0.24, 0.66, 0.92),
+		Color(0.94, 0.72, 0.2), Color(0.36, 0.82, 0.44), Color(0.7, 0.44, 0.9)]
 	for i in range(12):
-		var ang := TAU * float(i) / 12.0
-		var cp := Vector3(cos(ang) * 11.0, sin(ang) * 11.0, 0)
+		var ang2 := TAU * float(i) / 12.0
+		var cp := Vector3(cos(ang2) * 11.0, sin(ang2) * 11.0, 0)
 		_mb(wdet, cp, Vector3(1.8, 1.55, 1.45), cabin_cols[i % cabin_cols.size()])
-		_mb(wlit, cp + Vector3(0, 0.95, 0), Vector3(1.5, 0.35, 1.2), Color(1.0, 0.92, 0.65))
-	_merged(wheel, wdet, false, 420.0)
-	_merged(wheel, wlit, true, 420.0)
-	_cylinder(wheel, 1.15, 1.15, 0.9, Vector3.ZERO, Color(0.98, 0.8, 0.35),
-		Vector3(PI * 0.5, 0, 0), 16, 0.4, false)
-	# --- Passaros simples ---
-	for i in range(6):
+		_mb(wlit, cp + Vector3(0, 0.95, 0), Vector3(1.5, 0.35, 1.2),
+			Color(1.0, 0.9, 0.6))
+	_mcyl(wlit, Vector3.ZERO, 1.15, 1.15, 0.9, Color(0.94, 0.74, 0.28),
+		Vector3(PI * 0.5, 0, 0))
+	_merged(wheel, wdet, false, 420.0, false)
+	_merged(wheel, wlit, true, 420.0, false)
+	# Passaros: 1 draw cada (asa bate pelo scale.y no _process - ajustar
+	# o trecho dos birds p/ bird.scale.y = 1.0 + flap * 0.35; wl/wr saem).
+	for i in range(4):
 		var bird := Node3D.new()
-		bird.position = Vector3(rng.randf_range(-34, 30), rng.randf_range(14, 23),
-			rng.randf_range(-78, -38))
+		bird.position = Vector3(rng.randf_range(-34, 30),
+			rng.randf_range(14, 23), rng.randf_range(-78, -42))
 		bird.rotation.y = -1.35
 		root.add_child(bird)
-		var bird_col := Color(0.16, 0.18, 0.3)
-		_blob(bird, 0.22, Vector3.ZERO, bird_col, Vector3(0.7, 0.6, 1.7), 0.0, false)
-		var pivots := []
-		for s3 in [-1, 1]:
-			var pivot := Node3D.new()
-			bird.add_child(pivot)
-			var wing := _box(pivot, Vector3(0.9, 0.06, 0.36), Vector3(s3 * 0.5, 0.04, 0), bird_col)
-			wing.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			pivots.append(pivot)
-		birds.append({node = bird, wl = pivots[0], wr = pivots[1],
+		var barr: Array = []
+		var bc := Color(0.12, 0.14, 0.26)
+		_msph(barr, Vector3.ZERO, 0.22, bc, Vector3(0.7, 0.6, 1.7))
+		_mb(barr, Vector3(-0.55, 0.1, 0), Vector3(1.0, 0.06, 0.36), bc, 0.4)
+		_mb(barr, Vector3(0.55, 0.1, 0), Vector3(1.0, 0.06, 0.36), bc, -0.4)
+		_merged(bird, barr, false, 160.0, false)
+		birds.append({node = bird, wl = bird, wr = bird,
 			speed = rng.randf_range(1.3, 2.3), phase = rng.randf() * TAU})
+
+# ---------- 5) moeda 1 draw (B6) ----------
+# Substitui _spawn_coin inteira. Disco dourado + miolo claro fundidos
+# num ArrayMesh compartilhado, material emissivo unico, sem outline.
 
 func _pivot(parent: Node3D, pos: Vector3) -> Node3D:
 	var n := Node3D.new()
@@ -2944,20 +3173,23 @@ func _slide_visual() -> String:
 	return "sign" if rng.randf() < 0.62 else "awning"
 
 func _spawn_coin(lane_i: int, x: float, y: float, z: float) -> void:
+	if _coin_mesh == null:
+		var carr: Array = []
+		_mcyl(carr, Vector3.ZERO, 0.38, 0.38, 0.1, Color(1.0, 0.78, 0.16),
+			Vector3(PI * 0.5, 0, 0))
+		_mcyl(carr, Vector3(0, 0, 0.045), 0.27, 0.27, 0.04,
+			Color(1.0, 0.88, 0.34), Vector3(PI * 0.5, 0, 0))
+		_msph(carr, Vector3(0, 0, 0.07), 0.15, Color(1.0, 0.96, 0.62),
+			Vector3(1, 1, 0.45))
+		_coin_mesh = _merged_mesh(carr)
 	var node := Node3D.new()
 	node.position = Vector3(x, y, z)
 	add_child(node)
 	var coin := MeshInstance3D.new()
-	var cyl := CylinderMesh.new()
-	cyl.top_radius = 0.38
-	cyl.bottom_radius = 0.38
-	cyl.height = 0.1
-	coin.mesh = cyl
-	coin.material_override = _mat(Color(1.0, 0.84, 0.2), 0.55)
-	coin.rotation_degrees = Vector3(90, 0, 0)
+	coin.mesh = _coin_mesh
+	coin.material_override = _merged_material(true)
+	coin.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	node.add_child(coin)
-	_torus(node, 0.29, 0.4, Vector3.ZERO, Color(0.95, 0.68, 0.12), Vector3(90, 0, 0))
-	_sphere(node, 0.16, Vector3(0, 0, 0.06), Color(1.0, 0.95, 0.55)).material_override = _mat(Color(1.0, 0.95, 0.55), 0.8)
 	items.append({node = node, kind = "coin", lane = lane_i, passed = false})
 
 func _spawn_power(lane_i: int) -> void:
@@ -4221,32 +4453,7 @@ func _build_fx() -> void:
 		r.visible = false
 		add_child(r)
 		ring_pool.append({node = r, mat = rm, t = 0.0})
-	# Sombra de contato (blob macio que encolhe/desbota com a altura do pulo)
-	var grad := Gradient.new()
-	grad.set_color(0, Color(0, 0, 0, 0.5))
-	grad.set_color(1, Color(0, 0, 0, 0))
-	var grad_tex := GradientTexture2D.new()
-	grad_tex.width = 128
-	grad_tex.height = 128
-	grad_tex.fill = GradientTexture2D.FILL_RADIAL
-	grad_tex.fill_from = Vector2(0.5, 0.5)
-	grad_tex.fill_to = Vector2(1.0, 0.5)
-	grad_tex.gradient = grad
-	contact_mat = StandardMaterial3D.new()
-	contact_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	contact_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	contact_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
-	contact_mat.albedo_texture = grad_tex
-	contact_mat.albedo_color = Color(0, 0, 0, 0.65)
-	var quad := QuadMesh.new()
-	quad.size = Vector2(1.35, 1.35)
-	contact_shadow = MeshInstance3D.new()
-	contact_shadow.mesh = quad
-	contact_shadow.material_override = contact_mat
-	contact_shadow.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	contact_shadow.rotation_degrees = Vector3(-90, 0, 0)
-	contact_shadow.position = Vector3(0, 0.035, 0.05)
-	add_child(contact_shadow)
+	_build_contact_shadow()
 
 func _fx_emitter(amount: int, lifetime: float, vel: float, size: float, gravity_y: float,
 		dir: Vector3, spread: float) -> Dictionary:
@@ -4433,15 +4640,7 @@ func _fx_update(real_delta: float) -> void:
 				var c: Color = r.mat.albedo_color
 				c.a = 0.55 * (1.0 - k)
 				r.mat.albedo_color = c
-	# Sombra de contato acompanha X/Z, encolhe e desbota com a altura
-	contact_shadow.position.x = player.position.x
-	contact_shadow.position.z = player.position.z + 0.05
-	var h := clampf(player.position.y / 3.2, 0.0, 0.65)
-	var s := lerpf(1.15, 0.5, h / 0.65)
-	# quad deitado (rotacao x=-90): escala local Y vira o eixo Z do mundo
-	contact_shadow.scale = Vector3(s * (1.25 if sliding > 0.0 else 1.0),
-		s * (0.85 if sliding > 0.0 else 1.0), 1.0)
-	contact_mat.albedo_color.a = 0.65 * (1.0 - h)
+	_update_contact_shadow()
 	# Poeira continua: forte deslizando, leve correndo, desligada no ar/morto
 	if dust_ref:
 		if not alive or player.position.y > 0.12:
@@ -4450,3 +4649,874 @@ func _fx_update(real_delta: float) -> void:
 			dust_ref.amount_ratio = 1.0
 		else:
 			dust_ref.amount_ratio = 0.38
+
+func _ch_mat(color: Color, outline := false, emission := 0.0) -> StandardMaterial3D:
+	return _mat(color, emission, _CH_OUTLINE if outline else 0.0)
+
+# Registra a peca num grupo de cor p/ _apply_character repintar.
+# Guarda tambem se ela tem outline, p/ a repintura nao perder o contorno.
+
+func _ch_reg(key: String, inst: MeshInstance3D, outline := false) -> MeshInstance3D:
+	(body_parts[key] as Array).append({n = inst, o = outline})
+	return inst
+
+# So massa grande (com outline) projeta sombra: 15 emissores em vez de ~115.
+
+func _ch_finish(parent: Node3D, inst: MeshInstance3D, pos: Vector3,
+		color: Color, outline: bool) -> MeshInstance3D:
+	inst.material_override = _ch_mat(color, outline)
+	inst.position = pos
+	inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if outline \
+		else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	parent.add_child(inst)
+	return inst
+
+func _ch_sphere(parent: Node3D, radius: float, pos: Vector3, color: Color,
+		scale_v := Vector3.ONE, tier := 1, outline := false) -> MeshInstance3D:
+	var mesh := SphereMesh.new()
+	mesh.radius = radius
+	mesh.height = radius * 2.0
+	mesh.radial_segments = _CH_SPHERE_SEG[tier][0]
+	mesh.rings = _CH_SPHERE_SEG[tier][1]
+	var inst := MeshInstance3D.new()
+	inst.mesh = mesh
+	inst.scale = scale_v
+	return _ch_finish(parent, inst, pos, color, outline)
+
+func _ch_capsule(parent: Node3D, radius: float, height: float, pos: Vector3,
+		color: Color, tier := 1, outline := false) -> MeshInstance3D:
+	var mesh := CapsuleMesh.new()
+	mesh.radius = radius
+	mesh.height = height
+	mesh.radial_segments = _CH_CAPSULE_SEG[tier][0]
+	mesh.rings = _CH_CAPSULE_SEG[tier][1]
+	var inst := MeshInstance3D.new()
+	inst.mesh = mesh
+	return _ch_finish(parent, inst, pos, color, outline)
+
+func _ch_box(parent: Node3D, size: Vector3, pos: Vector3, color: Color,
+		outline := false) -> MeshInstance3D:
+	var mesh := BoxMesh.new()
+	mesh.size = size
+	var inst := MeshInstance3D.new()
+	inst.mesh = mesh
+	return _ch_finish(parent, inst, pos, color, outline)
+
+func _ch_cone(parent: Node3D, radius_top: float, radius_bottom: float,
+		height: float, pos: Vector3, color: Color, rot_deg := Vector3.ZERO,
+		tier := 1, outline := false) -> MeshInstance3D:
+	var mesh := CylinderMesh.new()
+	mesh.top_radius = radius_top
+	mesh.bottom_radius = radius_bottom
+	mesh.height = height
+	mesh.radial_segments = _CH_CONE_SEG[tier]
+	var inst := MeshInstance3D.new()
+	inst.mesh = mesh
+	inst.rotation_degrees = rot_deg
+	return _ch_finish(parent, inst, pos, color, outline)
+
+func _ch_torus(parent: Node3D, inner: float, outer: float, pos: Vector3,
+		color: Color, rot_deg := Vector3.ZERO, scale_v := Vector3.ONE,
+		tier := 1, outline := false) -> MeshInstance3D:
+	var mesh := TorusMesh.new()
+	mesh.inner_radius = inner
+	mesh.outer_radius = outer
+	mesh.rings = _CH_TORUS_SEG[tier][0]
+	mesh.ring_segments = _CH_TORUS_SEG[tier][1]
+	var inst := MeshInstance3D.new()
+	inst.mesh = mesh
+	inst.rotation_degrees = rot_deg
+	inst.scale = scale_v
+	return _ch_finish(parent, inst, pos, color, outline)
+
+# A5: estampa da mochila = avatar ReiAnix do personagem (assets nossos,
+# 256x256), como patch quadrado. Emissao leve p/ nao sumir na sombra.
+
+func _emblem_mat(file: String) -> StandardMaterial3D:
+	var key := "emblem|" + file
+	if _mat_cache.has(key):
+		return _mat_cache[key]
+	var tex: Texture2D = load("res://assets/%s.png" % file)
+	var m := StandardMaterial3D.new()
+	m.albedo_texture = tex
+	m.roughness = 0.9
+	m.metallic_specular = 0.1
+	m.emission_enabled = true
+	m.emission = Color.WHITE
+	m.emission_texture = tex
+	m.emission_energy_multiplier = 0.32
+	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	_mat_cache[key] = m
+	return m
+
+# ---------------------------------------------------------------------
+# SUBSTITUI _build_player() atual. 53 pecas no total:
+#   pelve 1 + cauda 3 + pernas 10 + tronco 3 + mochila 4 + bracos 6
+#   + cabeca/rosto 8 + cabelo 6 + orelhas 4 + fone 5 + cachecol 5 = 53
+# Cortado (invisivel a 13-16% da tela): sardas, dentes, sobrancelhas,
+# nariz, dedos, cadarcos, ziper, patinhas, bolsos laterais, garrafa,
+# chaveiro, microfone, franjas de cachecol, 6 cones de franja viram 1
+# massa, 5 mechas traseiras viram 1, 5 espetos somem (ahoge fica).
+# Mantido p/ a vitrine do menu (boneco de frente, escala 1,45): olhos
+# em 2 camadas, boca, bolso do moletom, ponta do cachecol, parte
+# interna rosa das orelhas.
+# ---------------------------------------------------------------------
+
+func _build_contact_shadow() -> void:
+	var grad := Gradient.new()
+	grad.set_color(0, Color(0, 0, 0, 0.85))
+	grad.set_color(1, Color(0, 0, 0, 0))
+	var grad_tex := GradientTexture2D.new()
+	grad_tex.width = 128
+	grad_tex.height = 128
+	grad_tex.fill = GradientTexture2D.FILL_RADIAL
+	grad_tex.fill_from = Vector2(0.5, 0.5)
+	grad_tex.fill_to = Vector2(1.0, 0.5)
+	grad_tex.gradient = grad
+	contact_mat = StandardMaterial3D.new()
+	contact_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	contact_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	contact_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	contact_mat.albedo_texture = grad_tex
+	contact_mat.albedo_color = Color(0, 0, 0, 0.62)
+	var quad := QuadMesh.new()
+	quad.size = Vector2(1.5, 1.5)
+	contact_shadow = MeshInstance3D.new()
+	contact_shadow.mesh = quad
+	contact_shadow.material_override = contact_mat
+	contact_shadow.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	contact_shadow.rotation_degrees = Vector3(-90, 0, 0)
+	contact_shadow.position = Vector3(0, 0.035, 0.05)
+	add_child(contact_shadow)
+
+# SUBSTITUI o bloco inline da sombra em _fx_update().
+# h01 = altura normalizada pelo apice do pulo (~1,56; se a frente C
+# baixar o pulo p/ ~1,35, o apice chega a h01 ~0,86, ainda legivel).
+# No chao: escala 1,0 / alfa 0,62. No apice: escala 0,55 / alfa 0,28.
+# Multiplica pela escala do player p/ acompanhar a vitrine do menu
+# (player.scale 1,45), coisa que o codigo atual nao fazia.
+
+func _update_contact_shadow() -> void:
+	if contact_shadow == null or player == null:
+		return
+	contact_shadow.position.x = player.position.x
+	contact_shadow.position.z = player.position.z + 0.05
+	var h01 := clampf(player.position.y / 1.6, 0.0, 1.0)
+	var s := lerpf(1.0, 0.55, h01) * player.scale.x
+	# quad deitado (rotacao x=-90): escala local Y vira o eixo Z do mundo
+	if sliding > 0.0:
+		contact_shadow.scale = Vector3(s * 0.95, s * 1.3, 1.0)
+	else:
+		contact_shadow.scale = Vector3(s, s, 1.0)
+	contact_mat.albedo_color.a = lerpf(0.62, 0.28, h01)
+
+func _apply_lugares_environment(e: Environment, sky_mat: ProceduralSkyMaterial,
+		sun: DirectionalLight3D) -> void:
+	sun.light_energy = 1.05
+	sun.directional_shadow_max_distance = 62.0
+	sky_mat.sky_top_color = Color(0.02, 0.30, 0.85)       # ceu saturado
+	sky_mat.sky_horizon_color = Color(0.66, 0.76, 0.99)   # toque sakura frio
+	sky_mat.ground_horizon_color = Color(0.66, 0.76, 0.99)
+	e.ambient_light_energy = 0.38
+	e.fog_enabled = true
+	e.fog_mode = Environment.FOG_MODE_DEPTH
+	e.fog_light_color = Color(0.58, 0.74, 0.98)
+	e.fog_depth_begin = 45.0     # B5: comeca ~45m
+	e.fog_depth_end = 130.0      # B5: fecha ~130m (fundo some por camada)
+	e.fog_depth_curve = 1.15
+	e.fog_sky_affect = 0.55
+	e.adjustment_brightness = 0.99
+	e.adjustment_contrast = 1.07
+	e.adjustment_saturation = 1.16
+
+# Substitui TODA a logica de camera espalhada no _process.
+# Menu mantem o enquadramento antigo (vitrine do boneco); ao largar, a
+# camera recua/sobe em ~0.7s ate a posicao de corrida medida.
+
+func _update_camera(delta: float) -> void:
+	var target_blend := 1.0 if alive else 0.0
+	_cam_blend = move_toward(_cam_blend, target_blend, delta * 1.4)
+	var pos := CAM_MENU_POS.lerp(CAM_GAME_POS, _cam_blend)
+	var look := CAM_MENU_TARGET.lerp(CAM_GAME_TARGET, _cam_blend)
+	# Segue so ~42% do x: o boneco sai do centro na troca de faixa.
+	pos.x += player.position.x * 0.42 * _cam_blend
+	look.x += player.position.x * 0.18 * _cam_blend
+	if shake > 0.0:
+		shake = maxf(shake - delta * 1.8, 0.0)
+		pos.y += rng.randf_range(-shake, shake) * 0.35
+	cam.look_at_from_position(pos, look)
+	var speed_t := clampf((speed - 15.0) / 21.0, 0.0, 1.0)
+	var fov_goal := lerpf(66.0, CAM_FOV_BASE + speed_t * (CAM_FOV_MAX - CAM_FOV_BASE),
+		_cam_blend) + fov_kick
+	cam.fov = lerpf(cam.fov, fov_goal, minf(delta * 2.0, 1.0))
+
+# ---------- 2) malha fundida estendida + bake de obstaculos (B6) ----------
+# _mb continua igual (caixa). Estes dois entram no mesmo array det/lit.
+
+func _msph(a: Array, p: Vector3, r: float, c: Color, sv := Vector3.ONE) -> void:
+	a.append({kind = "sph", p = p, r = r, c = c, sv = sv})
+
+func _mcyl(a: Array, p: Vector3, r_top: float, r_bot: float, h: float,
+		c: Color, rot := Vector3.ZERO) -> void:
+	a.append({kind = "cyl", p = p, rt = r_top, rb = r_bot, h = h, c = c, rot = rot})
+
+# Substitui _merged: mesmo material vertex-color, mas aceita caixa (formato
+# antigo do _mb), esfera/cilindro de poucos segmentos e malha crua (bake).
+
+func _merged_mesh(boxes: Array) -> ArrayMesh:
+	var verts := PackedVector3Array()
+	var normals := PackedVector3Array()
+	var colors := PackedColorArray()
+	var indices := PackedInt32Array()
+	var signs := [Vector3(-1, -1, -1), Vector3(1, -1, -1), Vector3(1, 1, -1),
+		Vector3(-1, 1, -1), Vector3(-1, -1, 1), Vector3(1, -1, 1),
+		Vector3(1, 1, 1), Vector3(-1, 1, 1)]
+	var faces := [[Vector3(1, 0, 0), 1, 5, 6, 2], [Vector3(-1, 0, 0), 4, 0, 3, 7],
+		[Vector3(0, 1, 0), 3, 2, 6, 7], [Vector3(0, -1, 0), 4, 5, 1, 0],
+		[Vector3(0, 0, 1), 5, 4, 7, 6], [Vector3(0, 0, -1), 0, 1, 2, 3]]
+	for b in boxes:
+		var col: Color = b.c
+		var kind: String = b.get("kind", "box")
+		if kind == "box":
+			var center: Vector3 = b.p
+			var size: Vector3 = b.s
+			var basis := Basis.from_euler(Vector3(b.rx, b.ry, b.rz))
+			var base := verts.size()
+			for face in faces:
+				var n: Vector3 = face[0]
+				for k in range(1, 5):
+					var sg: Vector3 = signs[int(face[k])]
+					verts.append(center + basis * (sg * size * 0.5))
+					normals.append((basis * n).normalized())
+					colors.append(col)
+				indices.append_array(PackedInt32Array(
+					[base, base + 1, base + 2, base, base + 2, base + 3]))
+				base += 4
+		elif kind == "sph":
+			var center2: Vector3 = b.p
+			var r: float = b.r
+			var sv: Vector3 = b.sv
+			var seg := 10
+			var rings := 7
+			var base2 := verts.size()
+			for ri in range(rings + 1):
+				var phi := PI * float(ri) / float(rings)
+				for si in range(seg + 1):
+					var th := TAU * float(si) / float(seg)
+					var dir := Vector3(sin(phi) * cos(th), cos(phi), sin(phi) * sin(th))
+					verts.append(center2 + dir * r * sv)
+					normals.append((dir / sv).normalized())
+					colors.append(col)
+			for ri in range(rings):
+				for si in range(seg):
+					var a0 := base2 + ri * (seg + 1) + si
+					var a1 := a0 + seg + 1
+					indices.append_array(PackedInt32Array(
+						[a0, a1, a0 + 1, a0 + 1, a1, a1 + 1]))
+		elif kind == "cyl":
+			var center3: Vector3 = b.p
+			var basis3 := Basis.from_euler(b.rot)
+			var seg3 := 10
+			var base3 := verts.size()
+			for si in range(seg3 + 1):
+				var th3 := TAU * float(si) / float(seg3)
+				var dir3 := Vector3(cos(th3), 0, sin(th3))
+				verts.append(center3 + basis3 * (dir3 * float(b.rb)
+					+ Vector3(0, -float(b.h) * 0.5, 0)))
+				normals.append((basis3 * dir3).normalized())
+				colors.append(col)
+				verts.append(center3 + basis3 * (dir3 * float(b.rt)
+					+ Vector3(0, float(b.h) * 0.5, 0)))
+				normals.append((basis3 * dir3).normalized())
+				colors.append(col)
+			for si in range(seg3):
+				var a0 := base3 + si * 2
+				indices.append_array(PackedInt32Array(
+					[a0, a0 + 1, a0 + 2, a0 + 2, a0 + 1, a0 + 3]))
+			for cap in [-1.0, 1.0]:   # tampas (leque)
+				var rr: float = b.rb if cap < 0.0 else b.rt
+				if rr < 0.02:
+					continue
+				var cbase := verts.size()
+				var nrm := (basis3 * Vector3(0, cap, 0)).normalized()
+				verts.append(center3 + basis3 * Vector3(0, cap * float(b.h) * 0.5, 0))
+				normals.append(nrm)
+				colors.append(col)
+				for si in range(seg3 + 1):
+					var th4 := TAU * float(si) / float(seg3)
+					verts.append(center3 + basis3 * (Vector3(cos(th4), 0, sin(th4)) * rr
+						+ Vector3(0, cap * float(b.h) * 0.5, 0)))
+					normals.append(nrm)
+					colors.append(col)
+				for si in range(seg3):
+					if cap > 0.0:
+						indices.append_array(PackedInt32Array(
+							[cbase, cbase + 2 + si, cbase + 1 + si]))
+					else:
+						indices.append_array(PackedInt32Array(
+							[cbase, cbase + 1 + si, cbase + 2 + si]))
+		elif kind == "raw":
+			var base4 := verts.size()
+			var rv: PackedVector3Array = b.verts
+			var rn: PackedVector3Array = b.normals
+			var rc: PackedColorArray = b.get("colors", PackedColorArray())
+			for i in range(rv.size()):
+				verts.append(rv[i])
+				normals.append(rn[i] if i < rn.size() else Vector3.UP)
+				colors.append(rc[i] if i < rc.size() else col)
+			var ridx: PackedInt32Array = b.indices
+			if ridx.is_empty():
+				for i in range(rv.size()):
+					indices.append(base4 + i)
+			else:
+				for ix in ridx:
+					indices.append(base4 + ix)
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = verts
+	arrays[Mesh.ARRAY_NORMAL] = normals
+	arrays[Mesh.ARRAY_COLOR] = colors
+	arrays[Mesh.ARRAY_INDEX] = indices
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	return mesh
+
+func _rel_transform(node: Node3D, root: Node3D) -> Transform3D:
+	var t := Transform3D.IDENTITY
+	var cur: Node = node
+	while cur != null and cur != root:
+		if cur is Node3D:
+			t = (cur as Node3D).transform * t
+		cur = cur.get_parent()
+	return t
+
+# Funde um obstaculo ja construido pelas funcoes atuais (_make_car etc.)
+# em 2 draws (det + lit), preservando geometria e cores, sem outline.
+# Mantem no maximo 1 Label3D e 1 luz piscante (os demais sao removidos).
+
+func _bake_merged(root: Node3D) -> void:
+	var blinker_ids := {}
+	for bl in _blinkers:
+		if is_instance_valid(bl.node):
+			blinker_ids[(bl.node as Object).get_instance_id()] = true
+	var det: Array = []
+	var lit: Array = []
+	var stack: Array = [root]
+	var meshes: Array = []
+	var labels: Array = []
+	while not stack.is_empty():
+		var n: Node = stack.pop_back()
+		for child in n.get_children():
+			stack.append(child)
+			if child is MeshInstance3D:
+				meshes.append(child)
+			elif child is Label3D:
+				labels.append(child)
+	var kept_blinker := false
+	for inst_v in meshes:
+		var inst := inst_v as MeshInstance3D
+		if blinker_ids.has(inst.get_instance_id()) and not kept_blinker:
+			kept_blinker = true
+			inst.material_override = _mat(Color(1, 0.62, 0.1), 1.6, 0.0, 0.0)
+			continue
+		var mesh := inst.mesh
+		if mesh == null:
+			continue
+		var arrays: Array
+		if mesh is PrimitiveMesh:
+			arrays = (mesh as PrimitiveMesh).get_mesh_arrays()
+		elif mesh is ArrayMesh and (mesh as ArrayMesh).get_surface_count() > 0:
+			arrays = (mesh as ArrayMesh).surface_get_arrays(0)
+		else:
+			continue
+		var src_v: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+		var src_n: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
+		var src_i: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+		var xf := _rel_transform(inst, root)
+		var nb := xf.basis.inverse().transposed()
+		var out_v := PackedVector3Array()
+		var out_n := PackedVector3Array()
+		out_v.resize(src_v.size())
+		out_n.resize(src_v.size())
+		for i in range(src_v.size()):
+			out_v[i] = xf * src_v[i]
+			out_n[i] = (nb * src_n[i]).normalized() if i < src_n.size() else Vector3.UP
+		var mat := inst.material_override as StandardMaterial3D
+		var col := Color(0.8, 0.8, 0.8)
+		var is_lit := false
+		if mat:
+			col = mat.albedo_color
+			if mat.shading_mode == BaseMaterial3D.SHADING_MODE_UNSHADED:
+				is_lit = true   # ja era malha fundida lit (ex.: _obstacle_face)
+			elif mat.emission_enabled and mat.emission_energy_multiplier > 0.35:
+				is_lit = true
+				col = mat.emission.lightened(0.15)
+		var src_c := PackedColorArray()
+		if arrays[Mesh.ARRAY_COLOR] != null:
+			src_c = arrays[Mesh.ARRAY_COLOR]
+		var entry := {kind = "raw", verts = out_v, normals = out_n,
+			indices = src_i, c = col, colors = src_c}
+		if is_lit:
+			lit.append(entry)
+		else:
+			det.append(entry)
+		inst.get_parent().remove_child(inst)
+		inst.free()
+	for li in range(labels.size()):
+		if li > 0:
+			(labels[li] as Node).queue_free()
+	_merged(root, det, false, 84.0, true)
+	_merged(root, lit, true, 84.0, false)
+
+# B3: face frontal do obstaculo = maior contraste da tela. Padrao nosso:
+# fundo azul-marinho, chevrons sakura/vermelho + branco, faixa acesa.
+# Chamado antes do _bake_merged (entra fundido no lit/det).
+
+func _obstacle_face(root: Node3D, visual: String) -> void:
+	var det: Array = []
+	var lit: Array = []
+	var w := 1.9
+	var cy := 0.62
+	var cz := 0.62
+	match visual:
+		"sign", "awning":
+			cy = 1.5
+			cz = 0.14
+		"car":
+			cy = 0.52
+			cz = 0.18
+		"bus":
+			cy = 0.62
+			cz = 0.18
+		"crate", "tires", "cart":
+			cz = 0.72
+	_mb(det, Vector3(0, cy, cz), Vector3(w, 0.52, 0.07), OBSTACLE_NAVY)
+	for i in range(4):
+		var cx := -0.72 + i * 0.48
+		var cc := OBSTACLE_RED if i % 2 == 0 else Color.WHITE
+		_mb(lit, Vector3(cx, cy + 0.1, cz + 0.05), Vector3(0.34, 0.13, 0.04),
+			cc, 0.72)
+		_mb(lit, Vector3(cx, cy - 0.1, cz + 0.05), Vector3(0.34, 0.13, 0.04),
+			cc, -0.72)
+	_mb(lit, Vector3(0, cy + 0.3, cz + 0.04), Vector3(w, 0.07, 0.04),
+		Color(1.0, 0.85, 0.35))
+	_merged(root, det, false, 84.0, false)
+	_merged(root, lit, true, 84.0, false)
+
+# ---------- 3) pista + slot de 6m (B1/B4/B7) ----------
+# Substitui _build_track inteira. Geometria: rua 8.0 (borda +-4.0),
+# calcada 1.2 (centro +-4.6), fachada em |x|=5.2. Sem grama visivel:
+# o chao base e um plano escuro unico, coberto pelos slots.
+
+func _make_slot(index: int, z: float, kinds: Dictionary) -> Node3D:
+	var root := Node3D.new()
+	root.position = Vector3(0, 0, z)
+	add_child(root)
+	var det: Array = []
+	var lit: Array = []
+	_slot_street(det, lit)
+	for side in [-1, 1]:
+		if kinds[side] == "plaza":
+			_slot_plaza(det, lit, side)
+		else:
+			_slot_building(det, lit, side)
+			_slot_prop(det, lit, side, index)
+	# Lanterna de festival a cada 6m, alternando o lado (B4).
+	_slot_lantern(det, lit, 1 if index % 2 == 0 else -1, index)
+	if index % 8 == 4:
+		_slot_arch(det, lit)
+	if index % 13 == 6:
+		_slot_traffic(det, lit, 1 if (index / 13) % 2 == 0 else -1)
+	_merged(root, det, false, 100.0, true)
+	_merged(root, lit, true, 100.0, false)
+	return root
+
+# Rua limpa (B7): tracejado discreto nas divisas das faixas, meio-fio,
+# faixa tatil. Sem trilhos, sem seta/tampa/remendo gritando no asfalto.
+# A borda clara continua vem da textura road_v3 (x=+-3.72).
+
+func _slot_street(det: Array, lit: Array) -> void:
+	for bx in [-1.1, 1.1]:
+		for dz in [-1.5, 1.5]:
+			_mb(det, Vector3(bx, 0.02, dz), Vector3(0.16, 0.03, 1.6),
+				Color(0.88, 0.86, 0.78))
+	for side in [-1, 1]:
+		for i in range(4):
+			var curb := Color(0.9, 0.68, 0.16) if i % 2 == 0 \
+				else Color(0.85, 0.84, 0.8)
+			_mb(det, Vector3(side * 4.08, 0.03, -2.25 + i * 1.5),
+				Vector3(0.16, 0.2, 1.46), curb)
+		_mb(det, Vector3(side * 4.42, 0.075, 0), Vector3(0.3, 0.025, 6.0),
+			Color(0.82, 0.62, 0.2))
+		for i in range(4):
+			_mb(det, Vector3(side * 4.6, 0.075, -2.25 + i * 1.5),
+				Vector3(1.15, 0.02, 0.07), Color(0.42, 0.4, 0.44))
+		if rng.randf() < 0.5:   # balizador com faixa refletiva
+			for bz in [-1.8, 1.8]:
+				_mb(det, Vector3(side * 4.28, 0.34, bz), Vector3(0.18, 0.6, 0.18),
+					Color(0.12, 0.26, 0.3))
+				_mb(lit, Vector3(side * 4.28, 0.52, bz), Vector3(0.2, 0.11, 0.2),
+					Color(0.98, 0.88, 0.5))
+
+# Predio encostado: fachada em |x|=5.2, base escura saturada clareando
+# para cima (B3). Corpo e detalhes todos no det/lit do slot.
+
+func _slot_building(det: Array, lit: Array, side: int) -> void:
+	var color: Color = BUILDING_PALETTE[rng.randi() % BUILDING_PALETTE.size()]
+	var w := rng.randf_range(3.8, 5.2)
+	var d := 5.85
+	var h := rng.randf_range(14.0, 17.5) if rng.randf() < 0.12 \
+		else rng.randf_range(7.0, 13.0)
+	var cx := side * (FACADE_X + w * 0.5)
+	var fx := -float(side)
+	var front := side * FACADE_X
+	_mb(det, Vector3(cx, h * 0.5, 0), Vector3(w, h, d), color)
+	# Gradiente de valor na fachada: terreo escuro, topo um pouco mais claro.
+	_mb(det, Vector3(front + fx * 0.05, 1.7, 0), Vector3(0.1, 3.4, d),
+		color.darkened(0.32))
+	_mb(det, Vector3(front + fx * 0.04, (h + 3.4) * 0.5, 0),
+		Vector3(0.08, h - 3.4, d), color.lightened(0.1))
+	_mb(det, Vector3(cx, 0.28, 0), Vector3(w + 0.2, 0.56, d + 0.2),
+		color.darkened(0.45))
+	_mb(det, Vector3(cx, h + 0.16, 0), Vector3(w + 0.4, 0.34, d + 0.4),
+		color.darkened(0.18))
+	_mb(det, Vector3(cx, h + 0.38, 0), Vector3(w - 0.15, 0.1, d - 0.15),
+		Color(0.3, 0.28, 0.36))
+	for cz in [-d * 0.5 + 0.18, d * 0.5 - 0.18]:
+		_mb(det, Vector3(front + fx * 0.06, h * 0.5, cz), Vector3(0.1, h, 0.36),
+			TRIM_COL)
+	var fy := 4.3
+	while fy < h - 0.85:
+		_mb(det, Vector3(front + fx * 0.07, fy - 0.85, 0),
+			Vector3(0.08, 0.14, d - 0.25), color.darkened(0.22))
+		for cz2 in [-1.9, 0.0, 1.9]:
+			_add_window(det, lit, Vector3(front, fy, cz2), fx)
+			if rng.randf() < 0.2:
+				var ac := Vector3(front + fx * 0.24, fy - 1.08, cz2)
+				_mb(det, ac, Vector3(0.34, 0.44, 0.74), Color(0.72, 0.74, 0.76))
+				_mb(det, ac + Vector3(fx * 0.18, 0, 0), Vector3(0.03, 0.32, 0.6),
+					Color(0.3, 0.32, 0.38))
+		for cx2 in [cx - w * 0.24, cx + w * 0.24]:
+			_add_window_side(det, lit, Vector3(cx2, fy, d * 0.5))
+		fy += 2.05
+	# Terreo: loja (72%) ou entrada residencial, sempre escuro/saturado.
+	var sc: Color = SHOP_PALETTE[rng.randi() % SHOP_PALETTE.size()]
+	if rng.randf() < 0.72:
+		_mb(det, Vector3(front + fx * 0.1, 1.42, 0), Vector3(0.14, 2.35, d - 0.9),
+			Color(0.1, 0.11, 0.18))
+		for pz in [-1.55, 0.0, 1.55]:
+			if pz > 1.0:
+				_mb(det, Vector3(front + fx * 0.13, 1.32, pz),
+					Vector3(0.12, 2.1, 1.1), Color(0.16, 0.32, 0.44))
+			elif rng.randf() < 0.45:
+				_mb(lit, Vector3(front + fx * 0.12, 1.42, pz),
+					Vector3(0.16, 2.0, 1.38), Color(1.0, 0.8, 0.5))
+			else:
+				_mb(det, Vector3(front + fx * 0.12, 1.42, pz),
+					Vector3(0.16, 2.0, 1.38), Color(0.2, 0.42, 0.56))
+		_mb(det, Vector3(front + fx * 0.2, 3.18, 0), Vector3(0.3, 0.9, d - 0.6), sc)
+		_mb(lit, Vector3(front + fx * 0.22, 3.66, 0), Vector3(0.32, 0.09, d - 0.6),
+			Color(1.0, 0.9, 0.55))
+		_mb(lit, Vector3(front + fx * 0.22, 2.7, 0), Vector3(0.32, 0.09, d - 0.6),
+			Color(1.0, 0.9, 0.55))
+		for i in range(6):
+			_mb(lit, Vector3(front + fx * 0.38, 3.18, -2.0 + i * 0.8),
+				Vector3(0.06, rng.randf_range(0.34, 0.58), 0.42),
+				Color(1.0, 0.97, 0.9))
+		if rng.randf() < 0.5:   # placa perpendicular de rua japonesa
+			var bz := d * 0.5 - 0.55
+			_mb(det, Vector3(front + fx * 0.45, 4.62, bz), Vector3(0.9, 0.08, 0.08),
+				Color(0.18, 0.19, 0.24))
+			_mb(lit, Vector3(front + fx * 0.58, 3.78, bz), Vector3(0.95, 1.55, 0.16),
+				sc.lightened(0.12))
+			for i in range(3):
+				_mb(det, Vector3(front + fx * 0.58, 4.25 - i * 0.48, bz),
+					Vector3(0.68, 0.2, 0.18), Color.WHITE)
+		if rng.randf() < 0.62:  # toldo listrado sobre a calcada
+			for i in range(6):
+				var acol: Color = sc if i % 2 == 0 else Color(0.92, 0.9, 0.86)
+				_mb(det, Vector3(front + fx * 0.55, 2.58, -2.15 + i * 0.86),
+					Vector3(1.25, 0.07, 0.84), acol, -fx * 0.3)
+				_mb(det, Vector3(front + fx * 1.12, 2.34, -2.15 + i * 0.86),
+					Vector3(0.06, 0.26, 0.84), acol)
+	else:
+		_mb(det, Vector3(front + fx * 0.09, 1.32, 0), Vector3(0.12, 2.3, 1.3),
+			TRIM_COL)
+		_mb(det, Vector3(front + fx * 0.13, 1.25, 0), Vector3(0.12, 2.15, 1.05),
+			sc.darkened(0.25))
+		_mb(det, Vector3(front + fx * 0.45, 2.62, 0), Vector3(0.95, 0.1, 1.7),
+			TRIM_COL)
+		_add_window(det, lit, Vector3(front, 1.75, -1.85), fx)
+		_add_window(det, lit, Vector3(front, 1.75, 1.85), fx)
+	# Telhado: um prop fundido (caixa d'agua / antena / condensadoras).
+	var roof := rng.randf()
+	if roof < 0.4:
+		var tx := cx + rng.randf_range(-w * 0.22, w * 0.22)
+		var tz := rng.randf_range(-1.4, 1.4)
+		for lx in [-0.5, 0.5]:
+			for lz in [-0.5, 0.5]:
+				_mb(det, Vector3(tx + lx, h + 0.75, tz + lz),
+					Vector3(0.12, 0.75, 0.12), Color(0.34, 0.36, 0.4))
+		_mcyl(det, Vector3(tx, h + 1.7, tz), 0.74, 0.74, 1.15,
+			Color(0.62, 0.68, 0.74))
+		_mcyl(det, Vector3(tx, h + 2.55, tz), 0.06, 0.88, 0.55,
+			Color(0.6, 0.22, 0.2))
+	elif roof < 0.75:
+		var ax := cx + rng.randf_range(-w * 0.3, w * 0.3)
+		var az := rng.randf_range(-1.8, 1.8)
+		_mcyl(det, Vector3(ax, h + 1.7, az), 0.035, 0.055, 2.7,
+			Color(0.28, 0.3, 0.36))
+		for i in range(3):
+			_mb(det, Vector3(ax, h + 2.15 + i * 0.42, az),
+				Vector3(0.95 - i * 0.22, 0.05, 0.05), Color(0.28, 0.3, 0.36),
+				0.0, float(i) * 1.57)
+		_msph(lit, Vector3(ax, h + 3.12, az), 0.11, Color(1.0, 0.22, 0.22))
+	else:
+		for i in range(2):
+			var bx := cx - 0.9 + i * 1.8
+			_mb(det, Vector3(bx, h + 0.72, rng.randf_range(-1.2, 1.2)),
+				Vector3(1.05, 0.7, 0.78), Color(0.7, 0.72, 0.74))
+
+# Praca sakura: continua sendo elemento ALTO (muro + casa ao fundo +
+# copa grande) - nenhum buraco de grama (B1).
+
+func _slot_plaza(det: Array, lit: Array, side: int) -> void:
+	var color: Color = BUILDING_PALETTE[rng.randi() % BUILDING_PALETTE.size()]
+	# Casa ao fundo, recuada e mais escura (camada intermediaria).
+	_mb(det, Vector3(side * 8.6, 3.6, 0), Vector3(4.2, 7.2, 5.85),
+		color.darkened(0.22))
+	_mb(det, Vector3(side * 8.6, 7.55, 0), Vector3(4.7, 0.5, 6.3),
+		Color(0.32, 0.16, 0.24), side * 0.1)
+	for fy in [2.4, 4.6]:
+		for cz in [-1.8, 0.0, 1.8]:
+			_mb(lit, Vector3(side * 6.45, fy, cz), Vector3(0.12, 1.05, 0.8),
+				Color(1.0, 0.8, 0.5) if rng.randf() < 0.5 else Color(0.2, 0.36, 0.52))
+	# Muro de jardim escuro saturado + cap + portaozinho torii.
+	_mb(det, Vector3(side * 5.45, 1.55, 0), Vector3(0.4, 3.1, 5.85),
+		Color(0.1, 0.34, 0.36))
+	_mb(det, Vector3(side * 5.45, 3.22, 0), Vector3(0.55, 0.24, 5.95), TRIM_COL)
+	for gz in [-1.15, 1.15]:
+		_mcyl(det, Vector3(side * 5.05, 1.9, gz), 0.16, 0.19, 3.8,
+			Color(0.78, 0.18, 0.22))
+	_mb(det, Vector3(side * 5.05, 3.95, 0), Vector3(0.34, 0.3, 3.4),
+		Color(0.82, 0.2, 0.24))
+	_mb(det, Vector3(side * 5.05, 3.35, 0), Vector3(0.26, 0.22, 2.9),
+		Color(0.7, 0.16, 0.2))
+	# Sakura grande na calcada, copa sobre a borda da rua.
+	var tx := side * 4.78
+	_mb(det, Vector3(tx, 0.22, 0), Vector3(1.05, 0.44, 1.05),
+		Color(0.5, 0.46, 0.44))
+	_mcyl(det, Vector3(tx, 1.55, 0), 0.15, 0.3, 2.5, Color(0.34, 0.22, 0.14),
+		Vector3(0, 0, side * 0.07))
+	for i in range(3):
+		var ang := float(i) * 2.1 + 0.5
+		_mcyl(det, Vector3(tx + cos(ang) * 0.5, 2.95, sin(ang) * 0.5),
+			0.05, 0.11, 1.5, Color(0.34, 0.22, 0.14),
+			Vector3(sin(ang) * 0.72, 0, -cos(ang) * 0.72))
+	_msph(det, Vector3(tx - side * 0.7, 3.6, 0.3), 1.05, SAKURA_SHADE,
+		Vector3(1.1, 0.78, 1.1))
+	_msph(det, Vector3(tx + side * 0.65, 3.7, -0.35), 0.98, SAKURA_SHADE,
+		Vector3(1.1, 0.78, 1.1))
+	_msph(det, Vector3(tx, 4.35, 0), 1.35, SAKURA_MID, Vector3(1.15, 0.85, 1.15))
+	_msph(det, Vector3(tx - side * 0.85, 4.2, -0.5), 1.0, SAKURA_MID,
+		Vector3(1.05, 0.8, 1.05))
+	_msph(det, Vector3(tx + side * 0.8, 4.25, 0.45), 0.98, SAKURA_MID,
+		Vector3(1.05, 0.8, 1.05))
+	_msph(det, Vector3(tx - side * 0.3, 5.05, 0.15), 0.95, SAKURA_TOP,
+		Vector3(1.1, 0.78, 1.1))
+	_msph(det, Vector3(tx + side * 0.5, 4.95, -0.35), 0.8, SAKURA_TOP,
+		Vector3(1.05, 0.78, 1.05))
+	for i in range(8):   # petalas caidas na calcada
+		_mb(det, Vector3(side * rng.randf_range(4.15, 5.0), 0.09,
+			rng.randf_range(-2.4, 2.4)), Vector3(0.24, 0.03, 0.24),
+			Color(0.95, 0.62, 0.74), 0.0, rng.randf() * TAU)
+
+# Prop baixo por slot (B4), na calcada, sem invadir a pista.
+
+func _slot_prop(det: Array, lit: Array, side: int, index: int) -> void:
+	var kind := (index + (0 if side < 0 else 2)) % 5
+	var fx := -float(side)
+	var px := side * 4.68
+	var pz := rng.randf_range(-1.4, 1.4)
+	if kind == 0:        # vending machine saturada
+		var vc: Color = SHOP_PALETTE[rng.randi() % SHOP_PALETTE.size()]
+		_mb(det, Vector3(side * 4.88, 1.05, pz), Vector3(0.62, 2.1, 1.25), vc)
+		_mb(det, Vector3(side * 4.88 + fx * 0.33, 1.3, pz - 0.18),
+			Vector3(0.06, 1.3, 0.78), Color(0.1, 0.15, 0.24))
+		for row in range(3):
+			for col_i in range(4):
+				_mb(lit, Vector3(side * 4.88 + fx * 0.37, 0.9 + row * 0.42,
+					pz - 0.45 + col_i * 0.18), Vector3(0.05, 0.27, 0.13),
+					SHOP_PALETTE[rng.randi() % SHOP_PALETTE.size()])
+		_mb(lit, Vector3(side * 4.88 + fx * 0.34, 1.95, pz + 0.42),
+			Vector3(0.06, 0.34, 0.34), Color(1.0, 0.95, 0.82))
+	elif kind == 1:      # arbusto florido em floreira
+		_mb(det, Vector3(px, 0.24, pz), Vector3(0.85, 0.48, 2.3),
+			Color(0.5, 0.46, 0.44))
+		var greens := [Color(0.12, 0.44, 0.24), Color(0.16, 0.52, 0.28),
+			Color(0.1, 0.38, 0.22)]
+		for i in range(4):
+			_msph(det, Vector3(px, 0.85, pz - 0.85 + i * 0.57), 0.52,
+				greens[i % 3], Vector3(1.0, 0.82, 1.0))
+		for i in range(12):
+			_mb(det, Vector3(px + rng.randf_range(-0.35, 0.35),
+				rng.randf_range(1.0, 1.3), pz + rng.randf_range(-1.05, 1.05)),
+				Vector3(0.15, 0.15, 0.15),
+				[Color(0.95, 0.4, 0.6), Color(0.98, 0.78, 0.3),
+				Color(0.95, 0.92, 0.95)][i % 3])
+	elif kind == 2:      # barraquinha encostada na fachada
+		var sc: Color = SHOP_PALETTE[rng.randi() % SHOP_PALETTE.size()]
+		_mb(det, Vector3(side * 4.92, 0.52, pz), Vector3(0.95, 1.04, 2.2),
+			Color(0.88, 0.82, 0.72))
+		_mb(det, Vector3(side * 4.92 + fx * 0.5, 0.52, pz),
+			Vector3(0.06, 0.82, 2.05), sc.darkened(0.12))
+		for i in range(5):
+			_mb(det, Vector3(side * 4.85, 2.02, pz - 1.05 + i * 0.53),
+				Vector3(1.35, 0.1, 0.52),
+				sc if i % 2 == 0 else Color(0.92, 0.9, 0.86), -fx * 0.22)
+		for i in range(3):
+			_msph(lit, Vector3(side * 4.42, 1.72, pz - 0.7 + i * 0.7), 0.16,
+				SHOP_PALETTE[(i + 1) % SHOP_PALETTE.size()], Vector3(1, 1.25, 1))
+		for i in range(6):
+			_msph(det, Vector3(side * 4.78, 1.18, pz - 0.75 + (i % 3) * 0.75),
+				0.19, SHOP_PALETTE[rng.randi() % SHOP_PALETTE.size()])
+	elif kind == 3:      # banco + placa de rua
+		for i in range(3):
+			_mb(det, Vector3(px - side * 0.18 + side * i * 0.18, 0.5, pz),
+				Vector3(0.15, 0.07, 1.85), Color(0.5, 0.32, 0.18))
+		for lz in [-0.75, 0.75]:
+			_mb(det, Vector3(px, 0.25, pz + lz), Vector3(0.52, 0.5, 0.09),
+				Color(0.16, 0.18, 0.24))
+		_mcyl(det, Vector3(side * 4.35, 1.5, pz + 1.6), 0.05, 0.07, 3.0,
+			Color(0.16, 0.24, 0.28))
+		_mb(lit, Vector3(side * 4.35, 2.85, pz + 1.6), Vector3(0.07, 0.62, 0.95),
+			SHOP_PALETTE[rng.randi() % SHOP_PALETTE.size()])
+	else:                # hidrante + caixotes
+		_mb(det, Vector3(px, 0.34, pz), Vector3(0.34, 0.56, 0.34),
+			Color(0.82, 0.18, 0.18))
+		_msph(det, Vector3(px, 0.72, pz), 0.19, Color(0.92, 0.72, 0.18),
+			Vector3(1, 0.8, 1))
+		_mb(det, Vector3(side * 4.9, 0.3, pz + 1.25), Vector3(0.8, 0.6, 0.8),
+			Color(0.62, 0.44, 0.26), 0.0, 0.2)
+		_mb(det, Vector3(side * 4.9, 0.85, pz + 1.25), Vector3(0.66, 0.5, 0.66),
+			Color(0.68, 0.5, 0.3), 0.0, -0.15)
+
+# Poste + lanterna de festival + fio ao longo da rua (B4: a cada 6m).
+
+func _slot_lantern(det: Array, lit: Array, side: int, index: int) -> void:
+	var dark := Color(0.13, 0.2, 0.24)
+	var px := side * 4.62
+	_mb(det, Vector3(px, 0.26, 2.7), Vector3(0.42, 0.52, 0.42), dark)
+	_mcyl(det, Vector3(px, 2.9, 2.7), 0.06, 0.1, 5.3, dark)
+	_mb(det, Vector3(px - side * 0.45, 5.42, 2.7), Vector3(0.95, 0.08, 0.08),
+		dark, side * 0.12)
+	var lamp_col := Color(1.0, 0.55, 0.62) if index % 4 < 2 \
+		else Color(1.0, 0.72, 0.32)
+	_msph(lit, Vector3(px - side * 0.88, 5.02, 2.7), 0.27, lamp_col,
+		Vector3(1, 1.18, 1))
+	_mb(det, Vector3(px - side * 0.88, 5.38, 2.7), Vector3(0.2, 0.08, 0.2), dark)
+	_mb(det, Vector3(px - side * 0.88, 4.62, 2.7), Vector3(0.07, 0.2, 0.07),
+		Color(0.85, 0.2, 0.28))
+	# Fio com catenaria ligando ao poste do proximo slot (6m).
+	for sgi in range(6):
+		var z1 := -3.0 + sgi * 1.0
+		var z2 := z1 + 1.0
+		var y1 := 5.55 - 0.42 * (1.0 - pow((z1 + 0.3) / 3.0, 2.0))
+		var y2 := 5.55 - 0.42 * (1.0 - pow((z2 + 0.3) / 3.0, 2.0))
+		_mb(det, Vector3(px, (y1 + y2) * 0.5, (z1 + z2) * 0.5 + 0.0),
+			Vector3(0.035, 0.035, 1.06), Color(0.07, 0.07, 0.11),
+			0.0, 0.0, -atan2(y2 - y1, 1.0))
+		if sgi % 2 == 0:   # lanterninhas no fio
+			_msph(lit, Vector3(px, y1 - 0.24, z1 + 0.5), 0.14,
+				lamp_col.lightened(0.15), Vector3(1, 1.15, 1))
+
+# Arco torii alto o bastante p/ a camera nova passar por baixo sem o
+# travessao tampar a tela (validado: arco antigo y7.3 bloqueava tudo).
+
+func _slot_arch(det: Array, lit: Array) -> void:
+	var red := Color(0.82, 0.18, 0.24)
+	for side in [-1, 1]:
+		_mcyl(det, Vector3(side * 5.05, 4.5, 0), 0.32, 0.4, 9.0, red)
+		_msph(det, Vector3(side * 5.05, 9.18, 0), 0.4, Color(0.92, 0.7, 0.22))
+	_mb(det, Vector3(0, 9.72, 0), Vector3(12.3, 0.4, 0.52), red)
+	_mb(det, Vector3(0, 8.78, 0), Vector3(10.5, 0.32, 0.44), red.darkened(0.14))
+	_mb(det, Vector3(0, 9.24, 0), Vector3(0.42, 0.85, 0.44),
+		Color(0.92, 0.7, 0.22))
+	for i in range(7):
+		_msph(lit, Vector3(-4.5 + i * 1.5, 8.22, 0), 0.24,
+			Color(1.0, 0.58, 0.3), Vector3(1, 1.2, 1))
+
+func _slot_traffic(det: Array, lit: Array, side: int) -> void:
+	var dark := Color(0.13, 0.2, 0.2)
+	_mcyl(det, Vector3(side * 4.55, 2.55, 0), 0.07, 0.11, 5.1, dark)
+	_mb(det, Vector3(side * 3.15, 5.02, 0), Vector3(2.9, 0.13, 0.13), dark)
+	_mb(det, Vector3(side * 1.85, 4.25, 0), Vector3(0.44, 1.18, 0.38),
+		Color(0.1, 0.11, 0.15))
+	var cols := [Color(1.0, 0.2, 0.2), Color(1.0, 0.72, 0.16),
+		Color(0.25, 0.9, 0.4)]
+	var on := rng.randi() % 3
+	for i in range(3):
+		_msph(lit if i == on else det, Vector3(side * 1.85, 4.62 - i * 0.37, 0.22),
+			0.135, cols[i] if i == on else cols[i].darkened(0.72),
+			Vector3(1, 1, 0.45))
+	for i in range(7):   # faixa de pedestre
+		_mb(det, Vector3(-3.3 + i * 1.1, 0.025, 0), Vector3(0.62, 0.03, 2.7),
+			Color(0.88, 0.88, 0.85))
+
+# ---------- 4) fundo em 3 camadas (B5) ----------
+# Substitui _build_background inteira. Camada 1 = fachadas dos slots;
+# camada 2 = silhuetas medias x 19-32 dessaturadas p/ a nevoa;
+# camada 3 = skyline distante + montanhas + ceu/nuvens/sol/roda-gigante.
+# Tudo fundido: fundo inteiro ~15 draw calls (antes: nuvens sozinhas
+# eram 11 x 12 esferas com outline).
+
+func _update_lane(delta: float) -> void:
+	if lane_t >= 1.0:
+		player.position.x = LANES[lane]
+		return
+	lane_t = minf(lane_t + delta / lane_dur, 1.0)
+	var e := 1.0 - pow(1.0 - lane_t, 3.0) # ease-out cúbico
+	player.position.x = lerpf(lane_from_x, LANES[lane], e)
+
+func _fire_swipe(swipe: Vector2) -> void:
+	# swipe já passou do limiar e do teste de diagonal
+	if absf(swipe.x) > absf(swipe.y):
+		_move(1 if swipe.x > 0.0 else -1)
+	elif swipe.y < 0.0:
+		_jump()
+	else:
+		_slide()
+
+func _swipe_ready(swipe: Vector2) -> bool:
+	var ax := absf(swipe.x)
+	var ay := absf(swipe.y)
+	if maxf(ax, ay) < SWIPE_THRESHOLD:
+		return false
+	# diagonal ambígua: só decide com mais percurso
+	if maxf(ax, ay) < SWIPE_DIAGONAL_MAX \
+			and minf(ax, ay) * SWIPE_AXIS_RATIO > maxf(ax, ay):
+		return false
+	return true
+
+func _touch_press(pos: Vector2) -> void:
+	touch_start = pos
+	touch_active = true
+	swipe_done = false
+	touch_press_ms = Time.get_ticks_msec()
+
+func _touch_drag(pos: Vector2) -> void:
+	if not touch_active or swipe_done or not alive:
+		return
+	var drag := pos - touch_start
+	if _swipe_ready(drag):
+		_fire_swipe(drag)
+		swipe_done = true # um gesto = uma ação; sem reset que pula faixa
+
+func _touch_release(pos: Vector2) -> void:
+	if touch_active and not swipe_done and alive and TAP_JUMP:
+		var held := (Time.get_ticks_msec() - touch_press_ms) / 1000.0
+		if (pos - touch_start).length() < SWIPE_THRESHOLD \
+				and held < TAP_MAX_TIME:
+			_jump()
+	touch_active = false
+	touch_index = -1
