@@ -1,0 +1,620 @@
+extends Node3D
+## ReiDash - corrida infinita com os personagens do ReiAnix.
+## O jogador fica perto da origem e o mundo vem em direcao a ele.
+
+const LANES := [-2.2, 0.0, 2.2]
+const GRAVITY := 32.0
+const JUMP_VELOCITY := 12.0
+const CHARACTERS := [
+	{name = "Feliz", file = "play_raposa", color = Color(0.12, 0.55, 0.95)},
+	{name = "Filmando", file = "filmando", color = Color(0.92, 0.3, 0.45)},
+	{name = "Assistindo", file = "cinema_raposa", color = Color(0.55, 0.35, 0.9)},
+	{name = "Divertido", file = "pipoca_raposa", color = Color(0.98, 0.62, 0.15)},
+	{name = "Estiloso", file = "video_raposa", color = Color(0.15, 0.8, 0.65)},
+	{name = "Sonhando", file = "tablet_raposa", color = Color(0.95, 0.5, 0.8)},
+]
+
+var lane := 1
+var character := 0
+var player: Node3D
+var body_parts := {}
+var run_time := 0.0
+var velocity_y := 0.0
+var sliding := 0.0
+var speed := 15.0
+var distance := 0.0
+var coins := 0
+var best := 0
+var alive := false
+var started := false
+var spawn_timer := 0.0
+var items: Array = []
+var scenery: Array = []
+var dashes: Array = []
+var hud: Label
+var menu: Control
+var gameover: Control
+var gameover_label: Label
+var char_buttons: Array = []
+var touch_start := Vector2.ZERO
+var rng := RandomNumberGenerator.new()
+var cam: Camera3D
+
+func _ready() -> void:
+	rng.randomize()
+	_load_best()
+	_build_environment()
+	_build_track()
+	_build_player()
+	_build_ui()
+	_apply_character()
+
+# ---------- utilidades ----------
+func _mat(color: Color, emission := 0.0) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_color = color
+	m.roughness = 0.65
+	if emission > 0.0:
+		m.emission_enabled = true
+		m.emission = color
+		m.emission_energy_multiplier = emission
+	return m
+
+func _box(parent: Node3D, size: Vector3, pos: Vector3, color: Color, emission := 0.0) -> MeshInstance3D:
+	var mesh := BoxMesh.new()
+	mesh.size = size
+	var inst := MeshInstance3D.new()
+	inst.mesh = mesh
+	inst.material_override = _mat(color, emission)
+	inst.position = pos
+	inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	parent.add_child(inst)
+	return inst
+
+func _sphere(parent: Node3D, radius: float, pos: Vector3, color: Color, scale_v := Vector3.ONE) -> MeshInstance3D:
+	var mesh := SphereMesh.new()
+	mesh.radius = radius
+	mesh.height = radius * 2.0
+	mesh.radial_segments = 24
+	mesh.rings = 16
+	var inst := MeshInstance3D.new()
+	inst.mesh = mesh
+	inst.material_override = _mat(color)
+	inst.position = pos
+	inst.scale = scale_v
+	inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	parent.add_child(inst)
+	return inst
+
+func _capsule(parent: Node3D, radius: float, height: float, pos: Vector3, color: Color) -> MeshInstance3D:
+	var mesh := CapsuleMesh.new()
+	mesh.radius = radius
+	mesh.height = height
+	mesh.radial_segments = 20
+	var inst := MeshInstance3D.new()
+	inst.mesh = mesh
+	inst.material_override = _mat(color)
+	inst.position = pos
+	inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	parent.add_child(inst)
+	return inst
+
+func _load_best() -> void:
+	var cfg := ConfigFile.new()
+	if cfg.load("user://reidash.cfg") == OK:
+		best = int(cfg.get_value("recordes", "distancia", 0))
+		character = clampi(int(cfg.get_value("personagem", "indice", 0)), 0, CHARACTERS.size() - 1)
+
+func _save() -> void:
+	var cfg := ConfigFile.new()
+	cfg.set_value("recordes", "distancia", best)
+	cfg.set_value("personagem", "indice", character)
+	cfg.save("user://reidash.cfg")
+
+# ---------- cenario ----------
+func _build_environment() -> void:
+	var sun := DirectionalLight3D.new()
+	sun.rotation_degrees = Vector3(-52, -32, 0)
+	sun.light_energy = 1.0
+	sun.light_color = Color(1.0, 0.95, 0.85)
+	sun.shadow_enabled = true
+	sun.directional_shadow_max_distance = 90.0
+	add_child(sun)
+	var env := WorldEnvironment.new()
+	var e := Environment.new()
+	var sky := Sky.new()
+	var sky_mat := ProceduralSkyMaterial.new()
+	sky_mat.sky_top_color = Color(0.25, 0.55, 0.95)
+	sky_mat.sky_horizon_color = Color(0.75, 0.88, 1.0)
+	sky_mat.ground_bottom_color = Color(0.3, 0.45, 0.35)
+	sky_mat.ground_horizon_color = Color(0.75, 0.88, 1.0)
+	sky_mat.sun_angle_max = 18.0
+	sky.sky_material = sky_mat
+	e.background_mode = Environment.BG_SKY
+	e.sky = sky
+	e.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+	e.ambient_light_energy = 0.42
+	e.fog_enabled = true
+	e.fog_light_color = Color(0.78, 0.88, 1.0)
+	e.fog_density = 0.0035
+	e.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	e.glow_enabled = true
+	e.tonemap_exposure = 0.82
+	e.adjustment_enabled = true
+	e.adjustment_saturation = 1.3
+	e.adjustment_contrast = 1.08
+	env.environment = e
+	add_child(env)
+	cam = Camera3D.new()
+	add_child(cam)
+	cam.look_at_from_position(Vector3(0, 5.4, 8.0), Vector3(0, 1.1, -9))
+	cam.fov = 62.0
+	# Nuvens
+	for i in range(14):
+		var cloud := Node3D.new()
+		cloud.position = Vector3(rng.randf_range(-26, 26), rng.randf_range(13, 20), rng.randf_range(-110, -25))
+		add_child(cloud)
+		for j in range(4):
+			_sphere(cloud, rng.randf_range(1.2, 2.2), Vector3(j * 1.5 - 2.2, rng.randf_range(-0.3, 0.3), 0),
+				Color(1, 1, 1), Vector3(1.25, 0.55, 0.8)).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+func _build_track() -> void:
+	# Rua, calcadas e grama
+	_box(self, Vector3(8.4, 0.2, 150), Vector3(0, -0.1, -58), Color(0.17, 0.17, 0.22))
+	_box(self, Vector3(2.2, 0.26, 150), Vector3(-5.3, -0.07, -58), Color(0.72, 0.7, 0.68))
+	_box(self, Vector3(2.2, 0.26, 150), Vector3(5.3, -0.07, -58), Color(0.72, 0.7, 0.68))
+	_box(self, Vector3(30, 0.14, 150), Vector3(-21, -0.13, -58), Color(0.35, 0.72, 0.38))
+	_box(self, Vector3(30, 0.14, 150), Vector3(21, -0.13, -58), Color(0.35, 0.72, 0.38))
+	# Faixas tracejadas que se movem (sensacao de velocidade)
+	for x in [-1.1, 1.1]:
+		for i in range(28):
+			var d := _box(self, Vector3(0.14, 0.02, 2.0), Vector3(x, 0.015, 8 - i * 5.0), Color(0.98, 0.9, 0.45), 0.25)
+			d.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			dashes.append(d)
+	var palette := [Color(0.96, 0.6, 0.62), Color(0.45, 0.72, 0.96), Color(0.6, 0.88, 0.62),
+		Color(0.98, 0.8, 0.42), Color(0.78, 0.62, 0.95), Color(0.5, 0.9, 0.84), Color(0.98, 0.7, 0.85)]
+	for i in range(26):
+		for side in [-1, 1]:
+			var z := 10.0 - i * 6.0
+			var roll := rng.randf()
+			if roll < 0.62:
+				scenery.append(_make_building(side, z, palette[rng.randi() % palette.size()]))
+			elif roll < 0.85:
+				scenery.append(_make_tree(side, z))
+			else:
+				scenery.append(_make_lamp(side, z))
+
+func _make_building(side: int, z: float, color: Color) -> Node3D:
+	var root := Node3D.new()
+	var h := rng.randf_range(5.0, 12.0)
+	var w := rng.randf_range(3.4, 4.6)
+	root.position = Vector3(side * rng.randf_range(9.0, 10.5), 0, z)
+	add_child(root)
+	_box(root, Vector3(w, h, 4.2), Vector3(0, h / 2.0, 0), color)
+	_box(root, Vector3(w + 0.35, 0.4, 4.55), Vector3(0, h + 0.2, 0), color.darkened(0.28))
+	# Janelas acesas voltadas para a rua
+	var floors := int(h / 1.5)
+	for f in range(floors):
+		for c in range(3):
+			if rng.randf() < 0.78:
+				var lit := rng.randf() < 0.45
+				var win := _box(root, Vector3(0.06, 0.78, 0.78),
+					Vector3(-side * (w / 2.0 + 0.03), 1.1 + f * 1.5, -1.25 + c * 1.25),
+					Color(1.0, 0.88, 0.5) if lit else Color(0.2, 0.32, 0.48), 0.7 if lit else 0.0)
+				win.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return root
+
+func _make_tree(side: int, z: float) -> Node3D:
+	var root := Node3D.new()
+	root.position = Vector3(side * 6.6, 0, z)
+	add_child(root)
+	var trunk := MeshInstance3D.new()
+	var cyl := CylinderMesh.new()
+	cyl.top_radius = 0.16
+	cyl.bottom_radius = 0.24
+	cyl.height = 1.9
+	trunk.mesh = cyl
+	trunk.material_override = _mat(Color(0.45, 0.3, 0.18))
+	trunk.position.y = 0.95
+	trunk.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	root.add_child(trunk)
+	# Copa de sakura
+	var pink := Color(0.98, 0.68, 0.82)
+	_sphere(root, 1.25, Vector3(0, 2.75, 0), pink)
+	_sphere(root, 0.9, Vector3(0.75, 2.3, 0.3), pink.lightened(0.08))
+	_sphere(root, 0.85, Vector3(-0.7, 2.35, -0.25), pink.darkened(0.05))
+	return root
+
+func _make_lamp(side: int, z: float) -> Node3D:
+	var root := Node3D.new()
+	root.position = Vector3(side * 4.7, 0, z)
+	add_child(root)
+	var pole := MeshInstance3D.new()
+	var cyl := CylinderMesh.new()
+	cyl.top_radius = 0.07
+	cyl.bottom_radius = 0.09
+	cyl.height = 3.6
+	pole.mesh = cyl
+	pole.material_override = _mat(Color(0.25, 0.27, 0.32))
+	pole.position.y = 1.8
+	pole.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	root.add_child(pole)
+	_box(root, Vector3(1.0, 0.1, 0.1), Vector3(-side * 0.45, 3.62, 0), Color(0.25, 0.27, 0.32))
+	_sphere(root, 0.24, Vector3(-side * 0.9, 3.5, 0), Color(1.0, 0.9, 0.55)).material_override = _mat(Color(1.0, 0.9, 0.55), 1.4)
+	return root
+
+# ---------- personagem (boneco do ReiAnix) ----------
+func _build_player() -> void:
+	player = Node3D.new()
+	add_child(player)
+	var skin := Color(1.0, 0.85, 0.7)
+	var hair := Color(0.78, 0.83, 0.98)
+	# Pernas com tenis (animadas na corrida)
+	for side in [-1, 1]:
+		var leg := Node3D.new()
+		leg.position = Vector3(side * 0.2, 0.78, 0)
+		player.add_child(leg)
+		_capsule(leg, 0.15, 0.72, Vector3(0, -0.3, 0), Color(0.2, 0.22, 0.34))
+		_box(leg, Vector3(0.26, 0.16, 0.46), Vector3(0, -0.68, -0.07), Color(0.98, 0.4, 0.42))
+		_box(leg, Vector3(0.28, 0.07, 0.48), Vector3(0, -0.76, -0.07), Color.WHITE)
+		body_parts["leg%d" % side] = leg
+	# Corpo (moletom, cor muda por personagem)
+	var torso := _capsule(player, 0.42, 1.05, Vector3(0, 1.18, 0), Color(0.12, 0.55, 0.95))
+	body_parts["torso"] = torso
+	_box(player, Vector3(0.52, 0.3, 0.14), Vector3(0, 0.92, -0.38), Color(0, 0, 0, 0.0)).visible = false
+	# Mochila
+	body_parts["backpack"] = _box(player, Vector3(0.56, 0.72, 0.3), Vector3(0, 1.22, 0.44), Color(0.98, 0.72, 0.2))
+	# Bracos animados
+	for side in [-1, 1]:
+		var arm := Node3D.new()
+		arm.position = Vector3(side * 0.48, 1.48, 0)
+		player.add_child(arm)
+		var sleeve := _capsule(arm, 0.14, 0.66, Vector3(0, -0.28, 0), Color(0.12, 0.55, 0.95))
+		_sphere(arm, 0.14, Vector3(0, -0.62, 0), skin)
+		body_parts["arm%d" % side] = arm
+		body_parts["sleeve%d" % side] = sleeve
+	# Cabeca, cabelo, orelhas de raposa e fone
+	_sphere(player, 0.4, Vector3(0, 1.98, 0), skin)
+	_sphere(player, 0.43, Vector3(0, 2.1, 0.07), hair, Vector3(1.02, 0.88, 1.02))
+	_sphere(player, 0.3, Vector3(0, 2.28, -0.12), hair, Vector3(1.15, 0.6, 0.9))
+	for side in [-1, 1]:
+		var ear := MeshInstance3D.new()
+		var prism := PrismMesh.new()
+		prism.size = Vector3(0.24, 0.42, 0.12)
+		ear.mesh = prism
+		ear.material_override = _mat(Color.WHITE)
+		ear.position = Vector3(side * 0.3, 2.48, 0.02)
+		ear.rotation_degrees = Vector3(0, 0, side * -14)
+		ear.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+		player.add_child(ear)
+		var phone := _capsule(player, 0.17, 0.4, Vector3(side * 0.42, 2.0, 0), Color(0.1, 0.12, 0.2))
+		phone.rotation_degrees = Vector3(0, 0, 90)
+		_sphere(player, 0.09, Vector3(side * 0.52, 2.0, 0), Color(0.2, 0.85, 1.0)).material_override = _mat(Color(0.2, 0.85, 1.0), 1.2)
+	# Olhos e bochechas (de costas para a camera, aparecem ao virar/pular)
+	for side in [-1, 1]:
+		_sphere(player, 0.055, Vector3(side * 0.15, 2.0, -0.38), Color(0.12, 0.1, 0.16), Vector3(1, 1.5, 0.5))
+		_sphere(player, 0.09, Vector3(side * 0.26, 1.88, -0.34), Color(0.98, 0.62, 0.68), Vector3(1, 0.65, 0.4))
+
+func _apply_character() -> void:
+	var c: Dictionary = CHARACTERS[character]
+	body_parts.torso.material_override = _mat(c.color)
+	body_parts["sleeve-1"].material_override = _mat(c.color)
+	body_parts["sleeve1"].material_override = _mat(c.color)
+	body_parts.backpack.material_override = _mat(c.color.lightened(0.35))
+	for i in range(char_buttons.size()):
+		var b: Button = char_buttons[i]
+		b.modulate = Color(1, 1, 1) if i == character else Color(0.72, 0.72, 0.78)
+	_save()
+
+# ---------- interface ----------
+func _label(parent: Control, text: String, size: int, color := Color.WHITE) -> Label:
+	var l := Label.new()
+	l.text = text
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	l.add_theme_font_size_override("font_size", size)
+	l.add_theme_color_override("font_color", color)
+	l.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.55))
+	l.add_theme_constant_override("shadow_offset_x", 3)
+	l.add_theme_constant_override("shadow_offset_y", 3)
+	parent.add_child(l)
+	return l
+
+func _panel(parent: Control) -> PanelContainer:
+	var p := PanelContainer.new()
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color(0.08, 0.1, 0.24, 0.82)
+	style.corner_radius_top_left = 36
+	style.corner_radius_top_right = 36
+	style.corner_radius_bottom_left = 36
+	style.corner_radius_bottom_right = 36
+	style.content_margin_left = 42
+	style.content_margin_right = 42
+	style.content_margin_top = 36
+	style.content_margin_bottom = 36
+	p.add_theme_stylebox_override("panel", style)
+	parent.add_child(p)
+	return p
+
+func _build_ui() -> void:
+	var layer := CanvasLayer.new()
+	add_child(layer)
+	hud = Label.new()
+	hud.position = Vector2(28, 22)
+	hud.add_theme_font_size_override("font_size", 42)
+	hud.add_theme_color_override("font_color", Color.WHITE)
+	hud.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.6))
+	hud.add_theme_constant_override("shadow_offset_x", 2)
+	hud.add_theme_constant_override("shadow_offset_y", 2)
+	layer.add_child(hud)
+	# Menu inicial com os personagens do ReiAnix
+	menu = CenterContainer.new()
+	menu.set_anchors_preset(Control.PRESET_FULL_RECT)
+	layer.add_child(menu)
+	var panel := _panel(menu)
+	var vbox := VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 18)
+	panel.add_child(vbox)
+	_label(vbox, "ReiDash", 92, Color(0.55, 0.9, 1.0))
+	_label(vbox, "Corrida infinita com os personagens do ReiAnix", 30, Color(0.88, 0.92, 1.0))
+	_label(vbox, "Escolha seu personagem", 34)
+	var grid := GridContainer.new()
+	grid.columns = 3
+	grid.add_theme_constant_override("h_separation", 16)
+	grid.add_theme_constant_override("v_separation", 16)
+	vbox.add_child(grid)
+	for i in range(CHARACTERS.size()):
+		var c: Dictionary = CHARACTERS[i]
+		var cell := VBoxContainer.new()
+		grid.add_child(cell)
+		var b := Button.new()
+		b.custom_minimum_size = Vector2(150, 150)
+		b.icon = load("res://assets/%s.png" % c.file)
+		b.expand_icon = true
+		b.pressed.connect(func() -> void:
+			character = i
+			_apply_character())
+		cell.add_child(b)
+		char_buttons.append(b)
+		_label(cell, c.name, 28)
+	var play := Button.new()
+	play.text = "JOGAR"
+	play.custom_minimum_size = Vector2(340, 92)
+	play.add_theme_font_size_override("font_size", 48)
+	var play_style := StyleBoxFlat.new()
+	play_style.bg_color = Color(0.12, 0.72, 0.42)
+	play_style.corner_radius_top_left = 28
+	play_style.corner_radius_top_right = 28
+	play_style.corner_radius_bottom_left = 28
+	play_style.corner_radius_bottom_right = 28
+	play.add_theme_stylebox_override("normal", play_style)
+	play.add_theme_stylebox_override("hover", play_style)
+	play.add_theme_stylebox_override("pressed", play_style)
+	play.pressed.connect(_start_run)
+	vbox.add_child(play)
+	_label(vbox, "Deslize: trocar de pista, pular e abaixar\nRecorde: %dm" % best, 28, Color(0.8, 0.86, 1.0))
+	# Tela de fim de jogo
+	gameover = CenterContainer.new()
+	gameover.set_anchors_preset(Control.PRESET_FULL_RECT)
+	gameover.visible = false
+	layer.add_child(gameover)
+	var gpanel := _panel(gameover)
+	var gvbox := VBoxContainer.new()
+	gvbox.add_theme_constant_override("separation", 18)
+	gpanel.add_child(gvbox)
+	_label(gvbox, "Fim de jogo!", 64, Color(1.0, 0.75, 0.45))
+	gameover_label = _label(gvbox, "", 38)
+	var again := Button.new()
+	again.text = "JOGAR DE NOVO"
+	again.custom_minimum_size = Vector2(380, 88)
+	again.add_theme_font_size_override("font_size", 42)
+	again.add_theme_stylebox_override("normal", play_style)
+	again.add_theme_stylebox_override("hover", play_style)
+	again.add_theme_stylebox_override("pressed", play_style)
+	again.pressed.connect(_start_run)
+	gvbox.add_child(again)
+	var back := Button.new()
+	back.text = "Personagens"
+	back.custom_minimum_size = Vector2(380, 72)
+	back.add_theme_font_size_override("font_size", 36)
+	back.pressed.connect(func() -> void:
+		gameover.visible = false
+		menu.visible = true
+		started = false)
+	gvbox.add_child(back)
+	_update_hud()
+
+func _update_hud() -> void:
+	hud.text = "Moedas: %d    %dm" % [coins, int(distance)]
+	hud.visible = started
+
+# ---------- jogo ----------
+func _start_run() -> void:
+	for item in items:
+		item.node.queue_free()
+	items.clear()
+	lane = 1
+	velocity_y = 0.0
+	sliding = 0.0
+	speed = 15.0
+	distance = 0.0
+	coins = 0
+	alive = true
+	started = true
+	spawn_timer = 0.8
+	player.position = Vector3.ZERO
+	player.rotation = Vector3.ZERO
+	player.scale = Vector3.ONE
+	menu.visible = false
+	gameover.visible = false
+	_update_hud()
+
+func _die() -> void:
+	alive = false
+	if int(distance) > best:
+		best = int(distance)
+		_save()
+	gameover_label.text = "%s correu %dm\nMoedas: %d    Recorde: %dm" % [
+		CHARACTERS[character].name, int(distance), coins, best]
+	gameover.visible = true
+
+func _spawn_row() -> void:
+	var free_lane := rng.randi() % 3
+	for l in range(3):
+		var roll := rng.randf()
+		if l != free_lane and roll < 0.74:
+			var kind := "barrier" if rng.randf() < 0.5 else "block"
+			var node := Node3D.new()
+			node.position = Vector3(LANES[l], 0, -72)
+			add_child(node)
+			if kind == "barrier":
+				_box(node, Vector3(1.8, 0.8, 0.32), Vector3(0, 0.55, 0), Color(0.98, 0.52, 0.14))
+				for i in range(4):
+					_box(node, Vector3(0.3, 0.82, 0.34), Vector3(-0.66 + i * 0.44, 0.55, 0), Color.WHITE)
+				for side in [-1, 1]:
+					_box(node, Vector3(0.16, 0.55, 0.16), Vector3(side * 0.75, 0.27, 0), Color(0.3, 0.3, 0.35))
+			else:
+				_box(node, Vector3(1.85, 2.15, 0.85), Vector3(0, 1.08, 0), Color(0.48, 0.3, 0.78))
+				_box(node, Vector3(1.9, 0.34, 0.9), Vector3(0, 1.95, 0), Color(0.98, 0.85, 0.25), 0.35)
+				_box(node, Vector3(1.2, 0.9, 0.06), Vector3(0, 1.05, 0.46), Color(0.35, 0.2, 0.6))
+			items.append({node = node, kind = kind, lane = l, passed = false})
+		elif roll < 0.68:
+			var arc := rng.randf() < 0.35
+			for i in range(5):
+				var node := Node3D.new()
+				var y := 0.95 + (sin(float(i) / 4.0 * PI) * 1.15 if arc else 0.0)
+				node.position = Vector3(LANES[l], y, -72 - i * 2.2)
+				add_child(node)
+				var coin := MeshInstance3D.new()
+				var cyl := CylinderMesh.new()
+				cyl.top_radius = 0.38
+				cyl.bottom_radius = 0.38
+				cyl.height = 0.1
+				coin.mesh = cyl
+				coin.material_override = _mat(Color(1.0, 0.84, 0.2), 0.55)
+				coin.rotation_degrees = Vector3(90, 0, 0)
+				node.add_child(coin)
+				_sphere(node, 0.16, Vector3(0, 0, 0.06), Color(1.0, 0.95, 0.55)).material_override = _mat(Color(1.0, 0.95, 0.55), 0.8)
+				items.append({node = node, kind = "coin", lane = l, passed = false})
+
+func _animate_player(delta: float) -> void:
+	if alive:
+		run_time += delta * (7.0 + speed * 0.28)
+	var swing := sin(run_time) * (0.95 if player.position.y == 0.0 else 0.35)
+	body_parts["leg-1"].rotation.x = swing
+	body_parts["leg1"].rotation.x = -swing
+	body_parts["arm-1"].rotation.x = -swing * 0.85
+	body_parts["arm1"].rotation.x = swing * 0.85
+	if alive and player.position.y == 0.0 and sliding <= 0.0:
+		player.position.y = absf(sin(run_time)) * 0.07
+	player.rotation.z = clampf((LANES[lane] - player.position.x) * -0.14, -0.3, 0.3)
+	player.rotation.x = 0.55 if sliding > 0.0 else (0.12 if alive else 0.0)
+
+func _process(delta: float) -> void:
+	# Cenario sempre se movendo no menu (vitrine) e no jogo
+	var world_speed := speed if alive else 6.0
+	for d in dashes:
+		d.position.z += world_speed * delta
+		if d.position.z > 10.0:
+			d.position.z -= 140.0
+	for s in scenery:
+		s.position.z += world_speed * delta
+		if s.position.z > 16.0:
+			s.position.z -= 156.0
+	if not alive:
+		_animate_player(delta)
+		return
+	speed = minf(speed + delta * 0.4, 36.0)
+	distance += speed * delta
+	player.position.x = lerpf(player.position.x, LANES[lane], minf(delta * 13.0, 1.0))
+	if player.position.y > 0.0 or velocity_y > 0.0:
+		velocity_y -= GRAVITY * delta
+		player.position.y = maxf(player.position.y + velocity_y * delta, 0.0)
+		if player.position.y == 0.0:
+			velocity_y = 0.0
+	if sliding > 0.0:
+		sliding -= delta
+		player.scale.y = lerpf(player.scale.y, 0.52, minf(delta * 16.0, 1.0))
+	else:
+		player.scale.y = lerpf(player.scale.y, 1.0, minf(delta * 16.0, 1.0))
+	_animate_player(delta)
+	cam.position.x = player.position.x * 0.45
+	spawn_timer -= delta
+	if spawn_timer <= 0.0:
+		_spawn_row()
+		spawn_timer = rng.randf_range(17.0, 25.0) / speed
+	var to_remove: Array = []
+	for item in items:
+		item.node.position.z += speed * delta
+		if item.kind == "coin":
+			item.node.rotation.y += delta * 4.5
+		var z: float = item.node.position.z
+		if not item.passed and z > -0.7 and z < 0.7 and item.lane == lane:
+			if item.kind == "coin":
+				if absf(item.node.position.y - (player.position.y + 1.0)) < 1.25:
+					item.passed = true
+					coins += 1
+					to_remove.append(item)
+			elif item.kind == "barrier":
+				if player.position.y < 0.8:
+					_die()
+					return
+				item.passed = true
+			elif item.kind == "block":
+				if sliding <= 0.0:
+					_die()
+					return
+				item.passed = true
+		if z > 12.0:
+			to_remove.append(item)
+	for item in to_remove:
+		item.node.queue_free()
+		items.erase(item)
+	_update_hud()
+
+func _move(dir: int) -> void:
+	if alive:
+		lane = clampi(lane + dir, 0, 2)
+
+func _jump() -> void:
+	if alive and player.position.y <= 0.08:
+		sliding = 0.0
+		velocity_y = JUMP_VELOCITY
+		player.position.y = 0.02
+
+func _slide() -> void:
+	if alive:
+		if player.position.y > 0.1:
+			velocity_y = -24.0
+		sliding = 0.7
+
+func _handle_swipe(swipe: Vector2) -> void:
+	if not alive:
+		return
+	if swipe.length() < 40.0:
+		_jump()
+	elif absf(swipe.x) > absf(swipe.y):
+		_move(1 if swipe.x > 0 else -1)
+	elif swipe.y < 0:
+		_jump()
+	else:
+		_slide()
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo:
+		match event.keycode:
+			KEY_LEFT, KEY_A: _move(-1)
+			KEY_RIGHT, KEY_D: _move(1)
+			KEY_UP, KEY_W, KEY_SPACE:
+				if alive: _jump()
+				elif started: _start_run()
+			KEY_DOWN, KEY_S: _slide()
+	elif event is InputEventScreenTouch:
+		if event.pressed:
+			touch_start = event.position
+		else:
+			_handle_swipe(event.position - touch_start)
+	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+		if event.pressed:
+			touch_start = event.position
+		else:
+			_handle_swipe(event.position - touch_start)
