@@ -37,6 +37,8 @@ var gameover: Control
 var gameover_label: Label
 var char_buttons: Array = []
 var touch_start := Vector2.ZERO
+var touch_active := false
+var swipe_done := false
 var rng := RandomNumberGenerator.new()
 var cam: Camera3D
 
@@ -747,10 +749,29 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event is InputEventScreenTouch:
 		if event.pressed:
 			touch_start = event.position
+			touch_active = true
+			swipe_done = false
 		else:
-			_handle_swipe(event.position - touch_start)
+			if touch_active and not swipe_done:
+				_handle_swipe(event.position - touch_start)
+			touch_active = false
+	elif event is InputEventScreenDrag:
+		if touch_active and not swipe_done:
+			var drag: Vector2 = event.position - touch_start
+			if drag.length() >= 36.0:
+				_handle_swipe(drag)
+				swipe_done = true
 	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
 		if event.pressed:
 			touch_start = event.position
+			touch_active = true
+			swipe_done = false
 		else:
-			_handle_swipe(event.position - touch_start)
+			if touch_active and not swipe_done:
+				_handle_swipe(event.position - touch_start)
+			touch_active = false
+	elif event is InputEventMouseMotion and touch_active and not swipe_done:
+		var mdrag: Vector2 = event.position - touch_start
+		if mdrag.length() >= 36.0:
+			_handle_swipe(mdrag)
+			swipe_done = true
