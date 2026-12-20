@@ -124,7 +124,7 @@ func _save() -> void:
 func _build_environment() -> void:
 	var sun := DirectionalLight3D.new()
 	sun.rotation_degrees = Vector3(-52, -32, 0)
-	sun.light_energy = 1.0
+	sun.light_energy = 1.08
 	sun.light_color = Color(1.0, 0.95, 0.85)
 	sun.shadow_enabled = true
 	sun.directional_shadow_max_distance = 90.0
@@ -142,22 +142,22 @@ func _build_environment() -> void:
 	e.background_mode = Environment.BG_SKY
 	e.sky = sky
 	e.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	e.ambient_light_energy = 0.3
+	e.ambient_light_energy = 0.34
 	e.fog_enabled = true
 	e.fog_light_color = Color(0.78, 0.88, 1.0)
-	e.fog_density = 0.0035
+	e.fog_density = 0.0022
 	e.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	e.glow_enabled = true
-	e.tonemap_exposure = 0.68
+	e.tonemap_exposure = 0.72
 	e.adjustment_enabled = true
-	e.adjustment_saturation = 1.3
-	e.adjustment_contrast = 1.08
+	e.adjustment_saturation = 1.5
+	e.adjustment_contrast = 1.14
 	env.environment = e
 	add_child(env)
 	cam = Camera3D.new()
 	add_child(cam)
-	cam.look_at_from_position(Vector3(0, 5.4, 8.0), Vector3(0, 1.1, -9))
-	cam.fov = 62.0
+	cam.look_at_from_position(Vector3(0, 4.7, 7.4), Vector3(0, 1.0, -10))
+	cam.fov = 68.0
 	var petals := GPUParticles3D.new()
 	petals.amount = 140
 	petals.lifetime = 6.0
@@ -224,14 +224,14 @@ func _build_track() -> void:
 				scenery.append(_make_stall(side, z))
 			else:
 				scenery.append(_make_lamp(side, z))
-		if i % 6 == 3:
+		if i % 9 == 4:
 			scenery.append(_make_arch(10.0 - i * 6.0))
 
 func _make_building(side: int, z: float, color: Color) -> Node3D:
 	var root := Node3D.new()
-	var h := rng.randf_range(5.0, 12.0)
+	var h := rng.randf_range(6.5, 14.0)
 	var w := rng.randf_range(3.4, 4.6)
-	root.position = Vector3(side * rng.randf_range(9.0, 10.5), 0, z)
+	root.position = Vector3(side * rng.randf_range(8.1, 9.2), 0, z)
 	add_child(root)
 	var facades := ["facade_pink", "facade_blue", "facade_mint", "facade_cream", "facade_lilac"]
 	var building := _box(root, Vector3(w, h, 4.2), Vector3(0, h / 2.0, 0), Color.WHITE)
@@ -296,12 +296,12 @@ func _make_arch(z: float) -> Node3D:
 		pillar.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 		root.add_child(pillar)
 		_sphere(root, 0.42, Vector3(side * 5.1, 6.55, 0), Color(0.98, 0.8, 0.3))
-	_box(root, Vector3(12.4, 0.55, 0.7), Vector3(0, 6.7, 0), red)
-	_box(root, Vector3(10.6, 0.42, 0.55), Vector3(0, 5.75, 0), red.darkened(0.12))
-	_box(root, Vector3(0.45, 1.0, 0.5), Vector3(0, 6.2, 0), Color(0.98, 0.8, 0.3))
+	_box(root, Vector3(12.4, 0.38, 0.5), Vector3(0, 7.3, 0), red)
+	_box(root, Vector3(10.6, 0.3, 0.42), Vector3(0, 6.45, 0), red.darkened(0.12))
+	_box(root, Vector3(0.4, 0.85, 0.42), Vector3(0, 6.9, 0), Color(0.98, 0.8, 0.3))
 	for i in range(7):
 		var x := -4.5 + i * 1.5
-		var lamp := _sphere(root, 0.34, Vector3(x, 5.15, 0), Color(1.0, 0.62, 0.35), Vector3(1, 1.2, 1))
+		var lamp := _sphere(root, 0.24, Vector3(x, 5.95, 0), Color(1.0, 0.62, 0.35), Vector3(1, 1.2, 1))
 		lamp.material_override = _mat(Color(1.0, 0.62, 0.35), 0.9)
 	return root
 
@@ -660,7 +660,7 @@ func _process(delta: float) -> void:
 		return
 	speed = minf(speed + delta * 0.4, 36.0)
 	distance += speed * delta
-	player.position.x = lerpf(player.position.x, LANES[lane], minf(delta * 13.0, 1.0))
+	player.position.x = lerpf(player.position.x, LANES[lane], minf(delta * 17.0, 1.0))
 	if player.position.y > 0.0 or velocity_y > 0.0:
 		velocity_y -= GRAVITY * delta
 		player.position.y = maxf(player.position.y + velocity_y * delta, 0.0)
@@ -672,7 +672,7 @@ func _process(delta: float) -> void:
 	else:
 		player.scale.y = lerpf(player.scale.y, 1.0, minf(delta * 16.0, 1.0))
 	_animate_player(delta)
-	cam.position.x = player.position.x * 0.45
+	cam.position.x = lerpf(cam.position.x, player.position.x * 0.5, minf(delta * 8.0, 1.0))
 	spawn_timer -= delta
 	if spawn_timer <= 0.0:
 		_spawn_row()
@@ -728,7 +728,7 @@ func _slide() -> void:
 func _handle_swipe(swipe: Vector2) -> void:
 	if not alive:
 		return
-	if swipe.length() < 40.0:
+	if swipe.length() < 24.0:
 		_jump()
 	elif absf(swipe.x) > absf(swipe.y):
 		_move(1 if swipe.x > 0 else -1)
@@ -756,10 +756,11 @@ func _unhandled_input(event: InputEvent) -> void:
 				_handle_swipe(event.position - touch_start)
 			touch_active = false
 	elif event is InputEventScreenDrag:
-		if touch_active and not swipe_done:
+		if touch_active:
 			var drag: Vector2 = event.position - touch_start
-			if drag.length() >= 36.0:
+			if drag.length() >= 28.0:
 				_handle_swipe(drag)
+				touch_start = event.position
 				swipe_done = true
 	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
 		if event.pressed:
@@ -770,8 +771,9 @@ func _unhandled_input(event: InputEvent) -> void:
 			if touch_active and not swipe_done:
 				_handle_swipe(event.position - touch_start)
 			touch_active = false
-	elif event is InputEventMouseMotion and touch_active and not swipe_done:
+	elif event is InputEventMouseMotion and touch_active:
 		var mdrag: Vector2 = event.position - touch_start
-		if mdrag.length() >= 36.0:
+		if mdrag.length() >= 28.0:
 			_handle_swipe(mdrag)
+			touch_start = event.position
 			swipe_done = true
