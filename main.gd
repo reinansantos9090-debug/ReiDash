@@ -64,6 +64,172 @@ var menu_info: Label
 var unlocked: Array = [true, false, false, false, false, false]
 var env_ref: Environment
 var sky_mat_ref: ProceduralSkyMaterial
+var _mesh_cache := {}
+var _tex_cache := {}
+var hud_t := 0.0
+var land_squash := 0.0
+var dust_ref: GPUParticles3D # poeira continua ja existente em _ready
+var contact_mat: StandardMaterial3D
+var contact_shadow: MeshInstance3D
+var ring_i := 0
+var ring_pool: Array = [] # {node, mat, t} anel ao pegar poder
+var dust_burst_i := 0
+var dust_burst_pool: Array = [] # {node, pm} poeira de pouso/pulo/deslize
+var burst_i := 0
+var burst_pool: Array = [] # {node, pm} explosao de poder/escudo
+var spark_i := 0
+var spark_pool: Array = [] # {node, pm} faisca de moeda
+var ghost_timer := 0.0
+var ghost_i := 0
+var ghost_pool: Array = [] # {node, mat, t}
+var fov_kick := 0.0
+var slowmo_cd := 0.0
+var slowmo_t := 0.0 # tempo real segurando o slow-motion
+var flash_a := 0.0
+var flash_color := Color.WHITE
+var flash_rect: ColorRect
+var fx_lines_visible := false
+var speed_line_data: Array = [] # {node: Line2D, angle, phase, rate}
+var fx_layer: CanvasLayer
+const FX_POWER_COLORS := {
+	"magnet": Color(0.95, 0.25, 0.35), "shield": Color(0.25, 0.75, 0.98),
+	"sneakers": Color(0.35, 0.9, 0.45), "multi": Color(0.98, 0.8, 0.2),
+}
+var ui_record_tween: Tween
+var ui_tab_tween: Tween
+var ui_gameover_tween: Tween
+var ui_menu_tween: Tween
+var ui_coin_tween: Tween
+var ui_record_shown := false
+var ui_last_coins := 0
+var ui_best_before_run := 0
+var ui_pause_panel: PanelContainer
+var ui_pause_overlay: Control
+var ui_revive_btn: Button
+var ui_new_record_badge: PanelContainer
+var ui_gameover_title: Label
+var ui_gameover_panel: PanelContainer
+var ui_shop_buttons: Array = []
+var ui_shop_status: Array = []
+var ui_mission_bars: Array = []
+var ui_mission_labels: Array = []
+var ui_tab_pages: Array = []
+var ui_tab_buttons: Array = []
+var ui_char_names: Array = []
+var ui_char_status: Array = []
+var ui_sheet: PanelContainer
+var ui_logo_box: VBoxContainer
+var ui_name_plate: Label
+var ui_best_label: Label
+var ui_bank_label: Label
+var ui_bank_pill: PanelContainer
+var ui_hint_pill: PanelContainer
+var ui_record_pill: PanelContainer
+var ui_power_chips := {}
+var ui_dist_label: Label
+var ui_coin_label: Label
+var ui_coin_pill: PanelContainer
+var ui_hud_root: Control
+const UI_CYAN := Color(0.3, 0.85, 1.0)
+const UI_BLUE := Color(0.16, 0.45, 0.9)
+const UI_ORANGE := Color(0.96, 0.52, 0.16)
+const UI_GREEN := Color(0.13, 0.72, 0.4)
+const UI_GOLD := Color(1.0, 0.78, 0.25)
+const UI_NAVY := Color(0.07, 0.09, 0.24)
+var prog_save_timer := 0.0
+var prog_dirty := false
+var prog_run_rewards: Array[String] = []
+var prog_daily_survive_base := 0.0
+var prog_mission_survive_base := 0.0
+var prog_coins_banked := 0
+var prog_last_distance := 0.0
+var prog_run_seconds := 0.0
+var prog_total_powers := 0
+var prog_total_near_miss := 0
+var prog_total_coins := 0
+var prog_total_distance := 0.0
+var prog_total_runs := 0
+var prog_shop_msg := ""
+var prog_upgrade_buttons := {}
+var prog_up := {magnet = 0, sneakers = 0, multi = 0}
+var prog_daily_done := false
+var prog_daily_progress := 0.0
+var prog_daily_reward := 0
+var prog_daily_target := 0
+var prog_daily_kind := ""
+var prog_daily_date := ""
+var prog_mission_progress := 0.0
+var prog_mission_index := 0
+const PROG_UPGRADES := {
+	magnet = {label = "Ima", base = 9.0, per_level = 2.0, max_level = 5},
+	sneakers = {label = "Tenis", base = 9.0, per_level = 2.0, max_level = 5},
+	multi = {label = "Multi x2", base = 12.0, per_level = 3.0, max_level = 5},
+}
+const PROG_DAILY_BASE := {distancia = 800, moedas = 80, near_miss = 15, poderes = 6, sobreviver = 75}
+const PROG_MISSIONS := [
+	{kind = "distancia", base = 500, step = 250, reward = 50},
+	{kind = "moedas", base = 50, step = 25, reward = 50},
+	{kind = "near_miss", base = 10, step = 5, reward = 60},
+	{kind = "poderes", base = 5, step = 2, reward = 60},
+	{kind = "sobreviver", base = 60, step = 15, reward = 75},
+]
+const PROG_SAVE_PATH := "user://reidash.cfg"
+const PROG_SAVE_VERSION := 2
+var _tutorial_done := false
+var _rows_since_power := 99
+var _patterns_since_breather := 0
+var _patterns_since_bus := 99
+var _blink_t := 0.0
+var _blinkers: Array = []             # {node, phase} luzes piscantes
+var _plan_free := 1                   # faixa livre da ultima fileira planejada
+var _next_spawn_gap := 22.0           # metros ate a proxima fileira
+var _pattern_bag: Array = []          # saco de padroes p/ nao repetir
+var _pattern_queue: Array = []        # fileiras ja planejadas (Dictionary)
+var anim_yaw := 0.0
+var anim_lag := 0.0
+var anim_slide_blend := 0.0
+var anim_air_blend := 0.0
+var anim_run_blend := 0.0
+var anim_land := 0.0
+var anim_was_air := false
+var anim_prev_vy := 0.0
+var anim_t := 0.0
+var wheel: Node3D
+var sun_halo: MeshInstance3D
+var sun_disc: MeshInstance3D
+var sky_t := 0.0
+var birds: Array = []
+var clouds: Array = []
+var _blob_mesh: SphereMesh
+var _glow_mat: StandardMaterial3D
+var _detail_mat: StandardMaterial3D
+var _outline_mat: StandardMaterial3D
+const SCENARIOS := [
+	{ # 0 dia
+		sky_top = Color(0.05, 0.36, 0.90), sky_horizon = Color(0.55, 0.82, 1.0),
+		fog = Color(0.55, 0.78, 1.0), fog_begin = 40.0, fog_end = 115.0,
+		sun_color = Color(1.0, 0.93, 0.80), sun_energy = 1.22,
+		ambient_color = Color(0.55, 0.68, 0.95), ambient_energy = 0.5,
+		saturation = 1.16, contrast = 1.07, brightness = 1.02, glow_threshold = 0.92,
+	},
+	{ # 1 por-do-sol
+		sky_top = Color(0.38, 0.30, 0.72), sky_horizon = Color(1.0, 0.58, 0.38),
+		fog = Color(0.98, 0.62, 0.48), fog_begin = 36.0, fog_end = 105.0,
+		sun_color = Color(1.0, 0.62, 0.38), sun_energy = 1.05,
+		ambient_color = Color(0.72, 0.55, 0.72), ambient_energy = 0.42,
+		saturation = 1.20, contrast = 1.08, brightness = 1.0, glow_threshold = 0.80,
+	},
+	{ # 2 noite
+		sky_top = Color(0.03, 0.05, 0.22), sky_horizon = Color(0.16, 0.20, 0.45),
+		fog = Color(0.14, 0.17, 0.38), fog_begin = 30.0, fog_end = 90.0,
+		sun_color = Color(0.65, 0.75, 1.0), sun_energy = 0.45,
+		ambient_color = Color(0.35, 0.42, 0.75), ambient_energy = 0.32,
+		saturation = 1.08, contrast = 1.10, brightness = 0.98, glow_threshold = 0.55,
+	},
+]
+var _scenario_tween: Tween
+var _mat_cache := {}
+var sun_ref: DirectionalLight3D
 
 func _ready() -> void:
 	rng.randomize()
@@ -86,10 +252,11 @@ func _ready() -> void:
 	music_player.volume_db = -14.0
 	add_child(music_player)
 	_build_chaser()
-	var dust := GPUParticles3D.new()
-	dust.amount = 42
-	dust.lifetime = 0.55
-	dust.position = Vector3(0, 0.12, 0.45)
+	_build_fx()
+	dust_ref = GPUParticles3D.new()
+	dust_ref.amount = 42
+	dust_ref.lifetime = 0.55
+	dust_ref.position = Vector3(0, 0.12, 0.45)
 	var dm := ParticleProcessMaterial.new()
 	dm.direction = Vector3(0, 0.45, 1)
 	dm.spread = 32.0
@@ -98,44 +265,54 @@ func _ready() -> void:
 	dm.gravity = Vector3(0, 0.6, 0)
 	dm.scale_min = 0.7
 	dm.scale_max = 1.6
-	dust.process_material = dm
+	dust_ref.process_material = dm
 	var dust_mesh := SphereMesh.new()
-	dust_mesh.radius = 0.09
+	dust_mesh.radius = 0.055
 	dust_mesh.height = 0.18
-	dust_mesh.material = _mat(Color(1, 0.95, 0.88, 0.75))
-	dust.draw_pass_1 = dust_mesh
-	player.add_child(dust)
+	dust_mesh.material = _fx_mat(Color(1, 0.95, 0.88, 0.55))
+	dust_ref.draw_pass_1 = dust_mesh
+	player.add_child(dust_ref)
 
 # ---------- utilidades ----------
-func _mat(color: Color, emission := 0.0) -> StandardMaterial3D:
+func _mat(color: Color, emission := 0.0, outline := 0.024, rim := 0.16) -> StandardMaterial3D:
+	var key := "%s|%.2f|%.3f|%.2f" % [color, emission, outline, rim]
+	if _mat_cache.has(key):
+		return _mat_cache[key]
 	var m := StandardMaterial3D.new()
 	m.albedo_color = color
-	m.roughness = 0.9
+	m.roughness = 0.82
+	m.metallic_specular = 0.18
 	m.diffuse_mode = BaseMaterial3D.DIFFUSE_TOON
 	m.specular_mode = BaseMaterial3D.SPECULAR_TOON
-	m.rim_enabled = true
-	m.rim = 0.35
-	m.rim_tint = 0.6
-	var outline := StandardMaterial3D.new()
-	outline.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	outline.albedo_color = Color(0.09, 0.07, 0.14)
-	outline.cull_mode = BaseMaterial3D.CULL_FRONT
-	outline.grow_enabled = true
-	outline.grow_amount = 0.034
-	m.next_pass = outline
+	if rim > 0.0:
+		m.rim_enabled = true
+		m.rim = rim
+		m.rim_tint = 0.45
+	if outline > 0.0:
+		m.next_pass = _outline_pass(outline)
 	if emission > 0.0:
 		m.emission_enabled = true
 		m.emission = color
 		m.emission_energy_multiplier = emission
+	_mat_cache[key] = m
 	return m
 
-func _tex_mat(path: String, uv := Vector3(1, 1, 1)) -> StandardMaterial3D:
+func _tex_mat(path: String, uv := Vector3(1, 1, 1), outline := 0.0) -> StandardMaterial3D:
+	var key := "tex|%s|%s|%.3f" % [path, uv, outline]
+	if _mat_cache.has(key):
+		return _mat_cache[key]
 	var m := StandardMaterial3D.new()
 	m.albedo_texture = load(path)
 	m.uv1_scale = uv
-	m.roughness = 0.9
+	m.roughness = 0.85
+	m.metallic_specular = 0.12
 	m.diffuse_mode = BaseMaterial3D.DIFFUSE_TOON
 	m.specular_mode = BaseMaterial3D.SPECULAR_TOON
+	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	m.texture_repeat = true
+	if outline > 0.0:
+		m.next_pass = _outline_pass(outline)
+	_mat_cache[key] = m
 	return m
 
 func _box(parent: Node3D, size: Vector3, pos: Vector3, color: Color, emission := 0.0) -> MeshInstance3D:
@@ -179,62 +356,150 @@ func _capsule(parent: Node3D, radius: float, height: float, pos: Vector3, color:
 
 func _load_best() -> void:
 	var cfg := ConfigFile.new()
-	if cfg.load("user://reidash.cfg") == OK:
-		best = int(cfg.get_value("recordes", "distancia", 0))
-		character = clampi(int(cfg.get_value("personagem", "indice", 0)), 0, CHARACTERS.size() - 1)
-		bank = int(cfg.get_value("banco", "moedas", 0))
+	if cfg.load(PROG_SAVE_PATH) == OK:
+		# Sem [meta] versao = save antigo (v1): as chaves novas caem nos padroes.
+		var _version := _prog_int(cfg.get_value("meta", "versao", 1), 1, 1, 999)
+		best = _prog_int(cfg.get_value("recordes", "distancia", 0), 0, 0, 100000000)
+		character = _prog_int(cfg.get_value("personagem", "indice", 0), 0, 0, CHARACTERS.size() - 1)
+		bank = _prog_int(cfg.get_value("banco", "moedas", 0), 0, 0, 100000000)
 		for i in range(CHARACTERS.size()):
-			unlocked[i] = bool(cfg.get_value("desbloqueados", str(i), i == 0))
+			unlocked[i] = _prog_bool(cfg.get_value("desbloqueados", str(i), i == 0), i == 0)
+		unlocked[0] = true
+		if not unlocked[character]:
+			character = 0
+		prog_mission_index = _prog_int(cfg.get_value("missao", "indice", 0), 0, 0, 100000)
+		prog_mission_progress = _prog_float(cfg.get_value("missao", "progresso", 0.0), 0.0, 0.0, 100000000.0)
+		prog_daily_date = _prog_str(cfg.get_value("diario", "data", ""), "")
+		prog_daily_kind = _prog_str(cfg.get_value("diario", "tipo", ""), "")
+		prog_daily_target = _prog_int(cfg.get_value("diario", "meta", 0), 0, 0, 1000000)
+		prog_daily_reward = _prog_int(cfg.get_value("diario", "recompensa", 0), 0, 0, 1000000)
+		prog_daily_progress = _prog_float(cfg.get_value("diario", "progresso", 0.0), 0.0, 0.0, 100000000.0)
+		prog_daily_done = _prog_bool(cfg.get_value("diario", "concluido", false), false)
+		for kind in PROG_UPGRADES:
+			prog_up[kind] = _prog_int(cfg.get_value("melhorias", kind, 0), 0, 0, int(PROG_UPGRADES[kind].max_level))
+		prog_total_runs = _prog_int(cfg.get_value("estatisticas", "partidas", 0), 0, 0, 100000000)
+		prog_total_distance = _prog_float(cfg.get_value("estatisticas", "distancia_total", 0.0), 0.0, 0.0, 1000000000.0)
+		prog_total_coins = _prog_int(cfg.get_value("estatisticas", "moedas_totais", 0), 0, 0, 100000000)
+		prog_total_near_miss = _prog_int(cfg.get_value("estatisticas", "near_miss_total", 0), 0, 0, 100000000)
+		prog_total_powers = _prog_int(cfg.get_value("estatisticas", "poderes_total", 0), 0, 0, 100000000)
+	_prog_ensure_daily()
+	_prog_check_completions()
 
 func _save() -> void:
 	var cfg := ConfigFile.new()
+	cfg.set_value("meta", "versao", PROG_SAVE_VERSION)
 	cfg.set_value("recordes", "distancia", best)
 	cfg.set_value("personagem", "indice", character)
 	cfg.set_value("banco", "moedas", bank)
 	for i in range(CHARACTERS.size()):
 		cfg.set_value("desbloqueados", str(i), unlocked[i])
-	cfg.save("user://reidash.cfg")
+	cfg.set_value("missao", "indice", prog_mission_index)
+	cfg.set_value("missao", "progresso", prog_mission_progress)
+	cfg.set_value("diario", "data", prog_daily_date)
+	cfg.set_value("diario", "tipo", prog_daily_kind)
+	cfg.set_value("diario", "meta", prog_daily_target)
+	cfg.set_value("diario", "recompensa", prog_daily_reward)
+	cfg.set_value("diario", "progresso", prog_daily_progress)
+	cfg.set_value("diario", "concluido", prog_daily_done)
+	for kind in PROG_UPGRADES:
+		cfg.set_value("melhorias", kind, _prog_upgrade_level(kind))
+	cfg.set_value("estatisticas", "partidas", prog_total_runs)
+	cfg.set_value("estatisticas", "distancia_total", prog_total_distance)
+	cfg.set_value("estatisticas", "moedas_totais", prog_total_coins)
+	cfg.set_value("estatisticas", "near_miss_total", prog_total_near_miss)
+	cfg.set_value("estatisticas", "poderes_total", prog_total_powers)
+	if cfg.save(PROG_SAVE_PATH) != OK:
+		push_warning("ReiDash: nao foi possivel salvar em " + PROG_SAVE_PATH)
+	else:
+		prog_dirty = false
 
 # ---------- cenario ----------
 func _build_environment() -> void:
+	# --- Sol quente, sombras macias e legiveis ---
 	var sun := DirectionalLight3D.new()
-	sun.rotation_degrees = Vector3(-52, -32, 0)
-	sun.light_energy = 1.08
-	sun.light_color = Color(1.0, 0.95, 0.85)
+	sun.rotation_degrees = Vector3(-50, -36, 0)
+	sun.light_energy = 1.22
+	sun.light_color = Color(1.0, 0.93, 0.80)
+	sun.light_specular = 0.55
 	sun.shadow_enabled = true
-	sun.directional_shadow_max_distance = 90.0
+	sun.shadow_opacity = 0.85
+	sun.shadow_blur = 1.3
+	sun.shadow_bias = 0.06
+	sun.shadow_normal_bias = 0.9
+	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
+	sun.directional_shadow_split_1 = 0.06
+	sun.directional_shadow_split_2 = 0.16
+	sun.directional_shadow_split_3 = 0.38
+	sun.directional_shadow_blend_splits = true
+	sun.directional_shadow_max_distance = 62.0
+	sun.directional_shadow_fade_start = 0.82
 	add_child(sun)
+	sun_ref = sun
+	# --- Ceu anime: azul profundo no topo, horizonte claro ---
 	var env := WorldEnvironment.new()
 	var e := Environment.new()
 	var sky := Sky.new()
 	var sky_mat := ProceduralSkyMaterial.new()
-	sky_mat.sky_top_color = Color(0.25, 0.55, 0.95)
-	sky_mat.sky_horizon_color = Color(0.75, 0.88, 1.0)
-	sky_mat.ground_bottom_color = Color(0.3, 0.45, 0.35)
-	sky_mat.ground_horizon_color = Color(0.75, 0.88, 1.0)
-	sky_mat.sun_angle_max = 18.0
+	sky_mat.sky_top_color = Color(0.05, 0.36, 0.90)
+	sky_mat.sky_horizon_color = Color(0.55, 0.82, 1.0)
+	sky_mat.sky_curve = 0.09
+	sky_mat.sky_energy_multiplier = 1.0
+	sky_mat.ground_bottom_color = Color(0.16, 0.30, 0.24)
+	sky_mat.ground_horizon_color = Color(0.55, 0.82, 1.0)
+	sky_mat.ground_curve = 0.03
+	sky_mat.ground_energy_multiplier = 0.7
+	sky_mat.sun_angle_max = 14.0
+	sky_mat.sun_curve = 0.06
 	sky.sky_material = sky_mat
 	sky_mat_ref = sky_mat
 	e.background_mode = Environment.BG_SKY
 	e.sky = sky
+	# Ambiente azulado controlado: sombra colorida, nao preta nem lavada
 	e.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	e.ambient_light_energy = 0.34
+	e.ambient_light_color = Color(0.55, 0.68, 0.95)
+	e.ambient_light_sky_contribution = 0.6
+	e.ambient_light_energy = 0.5
+	e.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
+	# Nevoa de profundidade: some no horizonte sem lavar o primeiro plano
 	e.fog_enabled = true
-	e.fog_light_color = Color(0.78, 0.88, 1.0)
-	e.fog_density = 0.0022
-	e.tonemap_mode = Environment.TONE_MAPPER_FILMIC
-	e.glow_enabled = true
-	e.tonemap_exposure = 0.64
+	e.fog_mode = Environment.FOG_MODE_DEPTH
+	e.fog_light_color = Color(0.55, 0.78, 1.0)
+	e.fog_light_energy = 1.0
+	e.fog_sun_scatter = 0.25
+	e.fog_depth_begin = 40.0
+	e.fog_depth_end = 115.0
+	e.fog_depth_curve = 1.15
+	e.fog_sky_affect = 0.65
+	# Cor: Linear = punch anime; saturacao moderada (a cor vem do albedo)
+	e.tonemap_mode = Environment.TONE_MAPPER_LINEAR
+	e.tonemap_exposure = 1.0
 	e.adjustment_enabled = true
-	e.adjustment_saturation = 1.5
-	e.adjustment_contrast = 1.14
+	e.adjustment_brightness = 1.02
+	e.adjustment_contrast = 1.07
+	e.adjustment_saturation = 1.16
+	# Glow contido: so emissivos florescem (Compatibility = glow simplificado/LDR)
+	e.glow_enabled = true
+	e.glow_blend_mode = Environment.GLOW_BLEND_MODE_SCREEN
+	e.set("glow_levels/1", 0.25) # nao existe e.glow_levels[...] no 4.8
+	e.set("glow_levels/2", 0.5)
+	e.set("glow_levels/3", 0.35)
+	e.set("glow_levels/4", 0.15)
+	e.glow_intensity = 0.45
+	e.glow_strength = 0.9
+	e.glow_mix = 0.04
+	e.glow_bloom = 0.0
+	e.glow_hdr_threshold = 0.92
+	e.glow_hdr_scale = 1.6
 	env.environment = e
 	env_ref = e
 	add_child(env)
+	_build_vignette()
 	cam = Camera3D.new()
 	add_child(cam)
 	cam.look_at_from_position(Vector3(0, 4.7, 7.4), Vector3(0, 1.0, -10))
 	cam.fov = 68.0
+	cam.far = 420.0
+	_build_background()
 	var petals := GPUParticles3D.new()
 	petals.amount = 140
 	petals.lifetime = 6.0
@@ -255,105 +520,349 @@ func _build_environment() -> void:
 	petal_mesh.height = 0.18
 	petal_mesh.radial_segments = 8
 	petal_mesh.rings = 6
-	petal_mesh.material = _mat(Color(1.0, 0.72, 0.85), 0.35)
+	petal_mesh.material = _fx_mat(Color(1.0, 0.72, 0.85))
 	petals.draw_pass_1 = petal_mesh
 	add_child(petals)
-	# Nuvens
-	for i in range(14):
-		var cloud := Node3D.new()
-		cloud.position = Vector3(rng.randf_range(-26, 26), rng.randf_range(13, 20), rng.randf_range(-110, -25))
-		add_child(cloud)
-		for j in range(4):
-			_sphere(cloud, rng.randf_range(1.2, 2.2), Vector3(j * 1.5 - 2.2, rng.randf_range(-0.3, 0.3), 0),
-				Color(1, 1, 1), Vector3(1.25, 0.55, 0.8)).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 func _build_track() -> void:
 	# Rua anime com textura, calcadas e grama florida
 	var road := _box(self, Vector3(8.4, 0.2, 150), Vector3(0, -0.1, -58), Color.WHITE)
-	road.material_override = _tex_mat("res://assets/road.png", Vector3(1, 18, 1))
-	_box(self, Vector3(2.2, 0.26, 150), Vector3(-5.3, -0.07, -58), Color(0.72, 0.7, 0.68))
-	_box(self, Vector3(2.2, 0.26, 150), Vector3(5.3, -0.07, -58), Color(0.72, 0.7, 0.68))
+	road.material_override = _tex_mat("res://assets/road_v2.png", Vector3(1, 18, 1))
+	_box(self, Vector3(2.2, 0.26, 150), Vector3(-5.3, -0.07, -58), Color(0.74, 0.72, 0.7))
+	_box(self, Vector3(2.2, 0.26, 150), Vector3(5.3, -0.07, -58), Color(0.74, 0.72, 0.7))
 	var grass_l := _box(self, Vector3(30, 0.14, 150), Vector3(-21, -0.13, -58), Color.WHITE)
-	grass_l.material_override = _tex_mat("res://assets/grass.png", Vector3(6, 30, 1))
+	grass_l.material_override = _tex_mat("res://assets/grass_v2.png", Vector3(6, 30, 1))
 	var grass_r := _box(self, Vector3(30, 0.14, 150), Vector3(21, -0.13, -58), Color.WHITE)
 	grass_r.material_override = _tex_mat("res://assets/grass.png", Vector3(6, 30, 1))
 	# Faixas tracejadas que se movem (sensacao de velocidade)
 	for i in range(56):
-		var sleeper := _box(self, Vector3(0.16, 0.03, 1.6), Vector3(-1.1 if i % 2 == 0 else 1.1, 0.02, 8 - i * 2.5), Color(1, 0.95, 0.75), 0.3)
+		var sleeper := _box(self, Vector3(0.16, 0.03, 1.6),
+			Vector3(-1.1 if i % 2 == 0 else 1.1, 0.02, 8 - i * 2.5), Color(1, 0.95, 0.75), 0.3)
 		sleeper.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		dashes.append(sleeper)
-	for x in [-1.1, 1.1]:
-		for i in range(0):
-			var d := _box(self, Vector3(0.14, 0.02, 2.0), Vector3(x, 0.015, 8 - i * 5.0), Color(0.98, 0.9, 0.45), 0.25)
-			d.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			dashes.append(d)
 	var palette := [Color(0.96, 0.6, 0.62), Color(0.45, 0.72, 0.96), Color(0.6, 0.88, 0.62),
-		Color(0.98, 0.8, 0.42), Color(0.78, 0.62, 0.95), Color(0.5, 0.9, 0.84), Color(0.98, 0.7, 0.85)]
+		Color(0.98, 0.8, 0.42), Color(0.78, 0.62, 0.95), Color(0.5, 0.9, 0.84),
+		Color(0.98, 0.7, 0.85)]
 	for i in range(26):
+		var z := 10.0 - i * 6.0
+		scenery.append(_make_street_detail(z))
+		var traffic_side := 1 if i == 6 else (-1 if i == 19 else 0)
 		for side in [-1, 1]:
-			var z := 10.0 - i * 6.0
 			var roll := rng.randf()
-			if roll < 0.5:
+			if roll < 0.52:
 				scenery.append(_make_building(side, z, palette[rng.randi() % palette.size()]))
-			elif roll < 0.72:
+			elif roll < 0.68:
 				scenery.append(_make_tree(side, z))
-			elif roll < 0.86:
+			elif roll < 0.78:
 				scenery.append(_make_stall(side, z))
-			else:
+			elif roll < 0.86:
+				scenery.append(_make_vending(side, z))
+			elif roll < 0.93 and side != traffic_side:
 				scenery.append(_make_lamp(side, z))
+			else:
+				scenery.append(_make_bush(side, z))
+			if i % 2 == 0:
+				scenery.append(_make_wire_span(side, z))
 		if i % 9 == 4:
 			scenery.append(_make_arch(10.0 - i * 6.0))
+		if traffic_side != 0:
+			scenery.append(_make_traffic(traffic_side, z))
 
 func _make_building(side: int, z: float, color: Color) -> Node3D:
 	var root := Node3D.new()
-	var h := rng.randf_range(6.5, 14.0)
-	var w := rng.randf_range(3.4, 4.6)
-	root.position = Vector3(side * rng.randf_range(8.1, 9.2), 0, z)
 	add_child(root)
-	var facades := ["facade_pink", "facade_blue", "facade_mint", "facade_cream", "facade_lilac"]
-	var building := _box(root, Vector3(w, h, 4.2), Vector3(0, h / 2.0, 0), Color.WHITE)
-	building.material_override = _tex_mat("res://assets/%s.png" % facades[rng.randi() % facades.size()])
-	_box(root, Vector3(w + 0.35, 0.4, 4.55), Vector3(0, h + 0.2, 0), color.darkened(0.15))
-	_sphere(root, w * 0.32, Vector3(0, h + 0.55, 0), color, Vector3(1.25, 0.5, 1.25))
+	var w := rng.randf_range(3.6, 4.8)          # profundidade a partir da rua
+	var d := 5.7                                 # largura ao longo da rua (slot de 6m)
+	var h := rng.randf_range(15.0, 18.0) if rng.randf() < 0.12 else rng.randf_range(6.5, 13.5)
+	root.position = Vector3(side * (6.55 + w * 0.5), 0, z)
+	var fx := -float(side)                       # direcao da fachada para a rua
+	var front := fx * w * 0.5                    # x local do plano da fachada
+	var trim := Color(0.98, 0.95, 0.88)
+	_box(root, Vector3(w, h, d), Vector3(0, h * 0.5, 0), color.lerp(Color.WHITE, 0.26))
+	var det: Array = []
+	var lit: Array = []
+	# Base, cornija, piso do telhado e platibanda
+	_mb(det, Vector3(0, 0.28, 0), Vector3(w + 0.22, 0.56, d + 0.22), color.darkened(0.35))
+	_mb(det, Vector3(0, h + 0.16, 0), Vector3(w + 0.42, 0.34, d + 0.42), color.darkened(0.12))
+	_mb(det, Vector3(0, h + 0.36, 0), Vector3(w - 0.15, 0.1, d - 0.15), Color(0.42, 0.4, 0.45))
+	_mb(det, Vector3(front - fx * 0.02, h + 0.58, 0), Vector3(0.2, 0.5, d + 0.1), trim)
+	_mb(det, Vector3(-front + fx * 0.02, h + 0.58, 0), Vector3(0.2, 0.5, d + 0.1), trim)
+	_mb(det, Vector3(0, h + 0.58, d * 0.5 - 0.02), Vector3(w, 0.5, 0.2), trim)
+	_mb(det, Vector3(0, h + 0.58, -d * 0.5 + 0.02), Vector3(w, 0.5, 0.2), trim)
+	# Pilastras nos cantos da fachada
+	for cz in [-d * 0.5 + 0.18, d * 0.5 - 0.18]:
+		_mb(det, Vector3(front + fx * 0.03, h * 0.5, cz), Vector3(0.08, h, 0.36), trim)
+	# Andares: faixa de piso + janelas (frente e lateral)
+	var fy := 4.15
+	while fy < h - 0.85:
+		_mb(det, Vector3(front + fx * 0.04, fy - 0.82, 0), Vector3(0.08, 0.14, d - 0.25),
+			color.darkened(0.08))
+		for cz in [-1.9, 0.0, 1.9]:
+			_add_window(det, lit, Vector3(front, fy, cz), fx)
+			if rng.randf() < 0.22:  # ar-condicionado sob a janela
+				var ac := Vector3(front + fx * 0.22, fy - 1.05, cz)
+				_mb(det, ac, Vector3(0.34, 0.44, 0.74), Color(0.85, 0.87, 0.88))
+				_mb(det, ac + Vector3(fx * 0.18, 0, 0), Vector3(0.03, 0.32, 0.6),
+					Color(0.35, 0.38, 0.42))
+				_mb(det, ac + Vector3(fx * 0.19, 0, 0), Vector3(0.03, 0.05, 0.6),
+					Color(0.6, 0.63, 0.66))
+		for cx in [-w * 0.24, w * 0.24]:
+			_add_window_side(det, lit, Vector3(cx, fy, d * 0.5))
+		fy += 2.05
+	# Sacada ocasional
+	if h > 7.0 and rng.randf() < 0.35:
+		var by := 4.15 + 2.05 * rng.randi_range(0, maxi(0, int((h - 5.2) / 2.05)))
+		var bz: float = [-1.9, 0.0, 1.9][rng.randi() % 3]
+		_mb(det, Vector3(front + fx * 0.45, by - 0.72, bz), Vector3(0.9, 0.12, 1.7), trim)
+		_mb(det, Vector3(front + fx * 0.88, by - 0.18, bz), Vector3(0.06, 0.08, 1.7),
+			Color(0.3, 0.32, 0.38))
+		for i in range(6):
+			_mb(det, Vector3(front + fx * 0.88, by - 0.45, bz - 0.75 + i * 0.3),
+				Vector3(0.05, 0.55, 0.05), Color(0.3, 0.32, 0.38))
+		_mb(det, Vector3(front + fx * 0.45, by - 0.45, bz - 0.82), Vector3(0.9, 0.06, 0.06),
+			Color(0.3, 0.32, 0.38))
+		_mb(det, Vector3(front + fx * 0.45, by - 0.45, bz + 0.82), Vector3(0.9, 0.06, 0.06),
+			Color(0.3, 0.32, 0.38))
+		_mb(det, Vector3(front + fx * 0.7, by - 0.5, bz + 0.55), Vector3(0.3, 0.28, 0.3),
+			Color(0.72, 0.4, 0.28))
+		_mb(det, Vector3(front + fx * 0.7, by - 0.28, bz + 0.55), Vector3(0.42, 0.3, 0.42),
+			Color(0.35, 0.72, 0.4), 0.0, 0.78)
+	# Terreo: loja ou residencia
+	var shop_cols := [Color(0.92, 0.3, 0.38), Color(0.1, 0.65, 0.72), Color(0.97, 0.58, 0.16),
+		Color(0.55, 0.4, 0.92), Color(0.15, 0.5, 0.95), Color(0.95, 0.45, 0.72)]
+	var sc: Color = shop_cols[rng.randi() % shop_cols.size()]
+	if rng.randf() < 0.72:
+		_mb(det, Vector3(front + fx * 0.07, 1.42, 0), Vector3(0.14, 2.35, d - 0.9),
+			Color(0.16, 0.17, 0.22))
+		for pz in [-1.55, 0.0, 1.55]:
+			if pz > 1.0:  # porta de vidro
+				_mb(det, Vector3(front + fx * 0.1, 1.32, pz), Vector3(0.12, 2.1, 1.1),
+					Color(0.25, 0.42, 0.52))
+				_mb(det, Vector3(front + fx * 0.18, 1.3, pz - 0.42), Vector3(0.05, 0.55, 0.06),
+					Color(0.9, 0.92, 0.95))
+			elif rng.randf() < 0.45:  # interior aceso
+				_mb(lit, Vector3(front + fx * 0.09, 1.42, pz), Vector3(0.16, 2.0, 1.38),
+					Color(1.0, 0.85, 0.58))
+			else:
+				_mb(det, Vector3(front + fx * 0.09, 1.42, pz), Vector3(0.16, 2.0, 1.38),
+					Color(0.3, 0.55, 0.68))
+			if pz < 1.0 and rng.randf() < 0.5:  # cartaz na vitrine
+				_mb(det, Vector3(front + fx * 0.19, 1.55, pz), Vector3(0.04, 0.78, 0.6),
+					shop_cols[rng.randi() % shop_cols.size()])
+				_mb(det, Vector3(front + fx * 0.2, 1.8, pz), Vector3(0.04, 0.16, 0.6), Color.WHITE)
+		_mb(det, Vector3(front + fx * 0.42, 0.06, 0), Vector3(0.75, 0.12, d - 1.2),
+			Color(0.62, 0.6, 0.58))
+		# Placa principal com letras em relevo
+		_mb(det, Vector3(front + fx * 0.18, 3.18, 0), Vector3(0.3, 0.9, d - 0.6), sc)
+		_mb(lit, Vector3(front + fx * 0.2, 3.66, 0), Vector3(0.32, 0.09, d - 0.6),
+			Color(1.0, 0.92, 0.6))
+		_mb(lit, Vector3(front + fx * 0.2, 2.7, 0), Vector3(0.32, 0.09, d - 0.6),
+			Color(1.0, 0.92, 0.6))
+		for i in range(6):
+			var lz := -2.0 + i * 0.8
+			_mb(lit, Vector3(front + fx * 0.36, 3.18, lz),
+				Vector3(0.06, rng.randf_range(0.34, 0.58), 0.42), Color(1.0, 0.98, 0.92))
+			_mb(det, Vector3(front + fx * 0.38, 3.18, lz), Vector3(0.05, 0.12, 0.2), sc)
+		# Placa perpendicular (estilo rua japonesa)
+		if rng.randf() < 0.45:
+			var bz2 := d * 0.5 - 0.55
+			_mb(det, Vector3(front + fx * 0.45, 4.62, bz2), Vector3(0.9, 0.08, 0.08),
+				Color(0.25, 0.26, 0.3))
+			_mb(lit, Vector3(front + fx * 0.58, 3.78, bz2), Vector3(0.95, 1.55, 0.16),
+				sc.lightened(0.15))
+			for i in range(3):
+				_mb(det, Vector3(front + fx * 0.58, 4.25 - i * 0.48, bz2),
+					Vector3(0.68, 0.2, 0.18), Color.WHITE)
+		# Toldo listrado com babado
+		if rng.randf() < 0.62:
+			for i in range(6):
+				var sz := -2.15 + i * 0.86
+				var acol: Color = sc if i % 2 == 0 else Color.WHITE
+				_mb(det, Vector3(front + fx * 0.58, 2.58, sz), Vector3(1.3, 0.07, 0.84),
+					acol, -fx * 0.3)
+				_mb(det, Vector3(front + fx * 1.18, 2.32, sz), Vector3(0.06, 0.28, 0.84), acol)
+	else:
+		# Entrada residencial
+		_mb(det, Vector3(front + fx * 0.06, 1.32, 0), Vector3(0.12, 2.3, 1.3), trim)
+		_mb(det, Vector3(front + fx * 0.1, 1.25, 0), Vector3(0.12, 2.15, 1.05),
+			shop_cols[rng.randi() % shop_cols.size()].darkened(0.15))
+		_mb(lit, Vector3(front + fx * 0.17, 1.25, -fx * 0.38), Vector3(0.05, 0.09, 0.09),
+			Color(1.0, 0.85, 0.4))
+		_mb(det, Vector3(front + fx * 0.45, 2.62, 0), Vector3(0.95, 0.1, 1.7), trim)
+		_mb(det, Vector3(front + fx * 0.4, 0.09, 0), Vector3(0.8, 0.18, 1.5),
+			Color(0.62, 0.6, 0.58))
+		_mb(det, Vector3(front + fx * 0.62, 0.04, 0), Vector3(0.45, 0.08, 1.5),
+			Color(0.7, 0.68, 0.66))
+		_mb(det, Vector3(front + fx * 0.18, 1.05, 0.95), Vector3(0.24, 0.42, 0.34),
+			Color(0.85, 0.3, 0.3))  # caixa de correio
+		_mb(lit, Vector3(front + fx * 0.14, 2.05, 0.85), Vector3(0.05, 0.22, 0.34),
+			Color(1.0, 0.92, 0.7))  # plaquinha do numero
+		_add_window(det, lit, Vector3(front, 1.75, -1.85), fx)
+		_add_window(det, lit, Vector3(front, 1.75, 1.85), fx)
+	# Parede lateral (+z): grafite ou cano + porta lateral
+	if rng.randf() < 0.5:
+		var gz := d * 0.5 + 0.04
+		_mb(det, Vector3(0, 1.45, gz), Vector3(w - 0.7, 2.1, 0.07), Color(0.16, 0.14, 0.32))
+		_mb(det, Vector3(0, 2.52, gz), Vector3(w - 0.7, 0.1, 0.09), Color(0.2, 0.9, 0.85))
+		_mb(det, Vector3(0, 0.38, gz), Vector3(w - 0.7, 0.1, 0.09), Color(0.98, 0.4, 0.75))
+		_mb(det, Vector3(-w * 0.18, 1.6, gz + 0.02), Vector3(1.15, 1.15, 0.08),
+			Color(0.95, 0.3, 0.65), 0.78)
+		_mb(det, Vector3(-w * 0.18, 1.6, gz + 0.04), Vector3(0.68, 0.68, 0.08),
+			Color(0.2, 0.85, 0.95), 0.78)
+		_mb(det, Vector3(-w * 0.18, 1.6, gz + 0.06), Vector3(0.3, 0.3, 0.08),
+			Color(1.0, 0.85, 0.3), 0.78)
+		for i in range(5):  # zigue-zague
+			_mb(det, Vector3(w * 0.08 + i * w * 0.09, 0.72, gz + 0.02),
+				Vector3(0.5, 0.14, 0.08), Color(0.55, 0.95, 0.45), 0.7 if i % 2 == 0 else -0.7)
+		for i in range(4):  # assinatura
+			_mb(det, Vector3(w * 0.12 + i * 0.34, 2.15 - i * 0.07, gz + 0.02),
+				Vector3(0.42, 0.09, 0.08), Color.WHITE, rng.randf_range(-0.5, 0.5))
+		var spray := [Color(0.98, 0.8, 0.25), Color(0.4, 0.9, 1.0), Color(0.98, 0.5, 0.8),
+			Color(0.7, 0.95, 0.5)]
+		for i in range(14):  # respingos de spray
+			_mb(det, Vector3(rng.randf_range(-w * 0.42, w * 0.42),
+				rng.randf_range(0.55, 2.35), gz + 0.02), Vector3(0.13, 0.13, 0.08),
+				spray[rng.randi() % spray.size()], 0.0, 0.0, 0.0)
+	else:
+		_mb(det, Vector3(front - fx * 0.3, h * 0.5, d * 0.5 + 0.09),
+			Vector3(0.15, h - 0.4, 0.15), Color(0.55, 0.57, 0.6))
+		var py := 1.2
+		while py < h - 0.6:
+			_mb(det, Vector3(front - fx * 0.3, py, d * 0.5 + 0.09), Vector3(0.2, 0.1, 0.2),
+				Color(0.4, 0.42, 0.46))
+			py += 2.0
+		_mb(det, Vector3(-fx * w * 0.22, 1.1, d * 0.5 + 0.05), Vector3(1.0, 2.2, 0.1),
+			Color(0.45, 0.3, 0.2))
+		_mb(det, Vector3(-fx * w * 0.22, 0.05, d * 0.5 + 0.3), Vector3(1.2, 0.1, 0.55),
+			Color(0.62, 0.6, 0.58))
+	# Telhado: um prop por predio
+	var roof := rng.randf()
+	if roof < 0.38:  # caixa d'agua sobre pes
+		var tx := rng.randf_range(-w * 0.22, w * 0.22)
+		var tz := rng.randf_range(-1.4, 1.4)
+		for lx in [-0.5, 0.5]:
+			for lz in [-0.5, 0.5]:
+				_mb(det, Vector3(tx + lx, h + 0.75, tz + lz), Vector3(0.12, 0.75, 0.12),
+					Color(0.4, 0.42, 0.46))
+		_cylinder(root, 0.74, 0.74, 1.15, Vector3(tx, h + 1.7, tz), Color(0.75, 0.82, 0.88))
+		_cylinder(root, 0.06, 0.88, 0.55, Vector3(tx, h + 2.55, tz), Color(0.72, 0.32, 0.3))
+	elif roof < 0.68:  # antena + condensadora
+		var ax := rng.randf_range(-w * 0.3, w * 0.3)
+		var az := rng.randf_range(-1.8, 1.8)
+		_cylinder(root, 0.035, 0.055, 2.7, Vector3(ax, h + 1.7, az),
+			Color(0.35, 0.37, 0.42), Vector3.ZERO, 6, 0.0, false)
+		for i in range(3):
+			_mb(det, Vector3(ax, h + 2.15 + i * 0.42, az),
+				Vector3(0.95 - i * 0.22, 0.05, 0.05), Color(0.35, 0.37, 0.42),
+				0.0, float(i) * 1.57)
+		_mb(lit, Vector3(ax, h + 3.12, az), Vector3(0.17, 0.17, 0.17),
+			Color(1.0, 0.25, 0.25), 0.0, 0.78)
+		_mb(det, Vector3(-ax, h + 0.75, -az), Vector3(1.1, 0.75, 0.8), Color(0.82, 0.84, 0.86))
+		_mb(det, Vector3(-ax, h + 1.14, -az), Vector3(0.7, 0.04, 0.5), Color(0.35, 0.38, 0.42))
+	elif roof < 0.86:  # painel solar inclinado para a rua
+		var tilt := -fx * 0.42
+		_mb(det, Vector3(0, h + 0.95, 0), Vector3(1.7, 0.08, 2.4), Color(0.12, 0.25, 0.55), tilt)
+		for i in range(3):
+			var off := -0.55 + i * 0.55
+			_mb(det, Vector3(off * cos(tilt), h + 0.95 + off * sin(tilt) + 0.05, 0),
+				Vector3(0.05, 0.05, 2.4), Color(0.55, 0.75, 0.95), tilt)
+		_mb(det, Vector3(fx * 0.6, h + 0.6, -0.9), Vector3(0.1, 0.55, 0.1),
+			Color(0.4, 0.42, 0.46))
+		_mb(det, Vector3(fx * 0.6, h + 0.6, 0.9), Vector3(0.1, 0.55, 0.1),
+			Color(0.4, 0.42, 0.46))
+	else:  # duas condensadoras + respiro
+		for i in range(2):
+			var cx2 := -0.9 + i * 1.8
+			var cz3 := rng.randf_range(-1.2, 1.2)
+			_mb(det, Vector3(cx2, h + 0.72, cz3), Vector3(1.05, 0.7, 0.78),
+				Color(0.82, 0.84, 0.86))
+			_mb(det, Vector3(cx2, h + 1.09, cz3), Vector3(0.66, 0.04, 0.5),
+				Color(0.35, 0.38, 0.42))
+		_cylinder(root, 0.16, 0.2, 0.9, Vector3(w * 0.3, h + 0.8, -1.8),
+			Color(0.6, 0.62, 0.66), Vector3.ZERO, 10, 0.0, false)
+	_merged(root, det, false, 115.0)
+	_merged(root, lit, true, 115.0)
 	return root
 
 func _make_tree(side: int, z: float) -> Node3D:
 	var root := Node3D.new()
-	root.position = Vector3(side * 6.6, 0, z)
+	root.position = Vector3(side * 6.7, 0, z)
 	add_child(root)
-	var trunk := MeshInstance3D.new()
-	var cyl := CylinderMesh.new()
-	cyl.top_radius = 0.16
-	cyl.bottom_radius = 0.24
-	cyl.height = 1.9
-	trunk.mesh = cyl
-	trunk.material_override = _mat(Color(0.45, 0.3, 0.18))
-	trunk.position.y = 0.95
-	trunk.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
-	root.add_child(trunk)
-	# Copa de sakura
-	var pink := Color(0.98, 0.68, 0.82)
-	_sphere(root, 1.25, Vector3(0, 2.75, 0), pink)
-	_sphere(root, 0.9, Vector3(0.75, 2.3, 0.3), pink.lightened(0.08))
-	_sphere(root, 0.85, Vector3(-0.7, 2.35, -0.25), pink.darkened(0.05))
+	var det: Array = []
+	# Canteiro, terra, flores e petalas caidas
+	_mb(det, Vector3(0, 0.21, 0), Vector3(1.55, 0.42, 1.55), Color(0.68, 0.64, 0.6))
+	_mb(det, Vector3(0, 0.44, 0), Vector3(1.35, 0.08, 1.35), Color(0.36, 0.26, 0.18))
+	var flower_cols := [Color(0.98, 0.5, 0.68), Color(1.0, 0.85, 0.4), Color(0.95, 0.95, 0.98)]
+	for i in range(10):
+		var ang := TAU * float(i) / 10.0
+		_mb(det, Vector3(cos(ang) * 0.55, 0.56, sin(ang) * 0.55), Vector3(0.15, 0.16, 0.15),
+			flower_cols[i % 3])
+	for i in range(8):
+		_mb(det, Vector3(rng.randf_range(-1.5, 1.5), 0.03, rng.randf_range(-1.8, 1.8)),
+			Vector3(0.22, 0.03, 0.22), Color(0.98, 0.75, 0.85), 0.0, rng.randf() * TAU)
+	# Banco ocasional na calcada, virado para a rua
+	if rng.randf() < 0.28:
+		var bx := -side * 1.25
+		for i in range(3):
+			_mb(det, Vector3(bx - 0.2 + i * 0.2, 0.52, 0), Vector3(0.16, 0.07, 1.85),
+				Color(0.62, 0.42, 0.26))
+		for i in range(2):
+			_mb(det, Vector3(bx + side * 0.3, 0.85 + i * 0.24, 0), Vector3(0.07, 0.17, 1.85),
+				Color(0.62, 0.42, 0.26))
+		for lz in [-0.75, 0.75]:
+			_mb(det, Vector3(bx, 0.26, lz), Vector3(0.55, 0.52, 0.09), Color(0.22, 0.24, 0.3))
+	_merged(root, det, false, 85.0)
+	# Tronco ramificado
+	var bark := Color(0.42, 0.28, 0.18)
+	_cylinder(root, 0.15, 0.28, 2.15, Vector3(0, 1.4, 0), bark,
+		Vector3(0, 0, side * 0.06), 10)
+	for i in range(3):
+		var ang := float(i) * 2.1 + rng.randf_range(-0.4, 0.4)
+		_cylinder(root, 0.05, 0.11, 1.35,
+			Vector3(cos(ang) * 0.48, 2.62, sin(ang) * 0.48), bark,
+			Vector3(sin(ang) * 0.72, 0, -cos(ang) * 0.72), 8)
+	# Copa em camadas
+	var shade := Color(0.92, 0.52, 0.7)
+	var mid := Color(0.98, 0.66, 0.82)
+	var top := Color(1.0, 0.8, 0.9)
+	_blob(root, 0.95, Vector3(-0.65, 2.95, 0.25), shade, Vector3(1.1, 0.75, 1.1))
+	_blob(root, 0.9, Vector3(0.7, 3.0, -0.3), shade, Vector3(1.1, 0.75, 1.1))
+	_blob(root, 1.2, Vector3(0, 3.5, 0), mid, Vector3(1.15, 0.82, 1.15))
+	_blob(root, 0.95, Vector3(-0.85, 3.35, -0.45), mid, Vector3(1.05, 0.78, 1.05))
+	_blob(root, 0.92, Vector3(0.88, 3.4, 0.42), mid.lightened(0.06), Vector3(1.05, 0.78, 1.05))
+	_blob(root, 0.9, Vector3(-0.3, 4.05, 0.15), top, Vector3(1.1, 0.75, 1.1))
+	_blob(root, 0.78, Vector3(0.55, 4.0, -0.35), top, Vector3(1.05, 0.75, 1.05))
+	_blob(root, 0.45, Vector3(-0.55, 4.38, 0.35), Color(1.0, 0.92, 0.96),
+		Vector3(1.1, 0.7, 1.1), 0.25, false)
 	return root
 
 func _make_lamp(side: int, z: float) -> Node3D:
 	var root := Node3D.new()
-	root.position = Vector3(side * 4.7, 0, z)
+	root.position = Vector3(side * 4.72, 0, z)
 	add_child(root)
-	var pole := MeshInstance3D.new()
-	var cyl := CylinderMesh.new()
-	cyl.top_radius = 0.07
-	cyl.bottom_radius = 0.09
-	cyl.height = 3.6
-	pole.mesh = cyl
-	pole.material_override = _mat(Color(0.25, 0.27, 0.32))
-	pole.position.y = 1.8
-	pole.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
-	root.add_child(pole)
-	_box(root, Vector3(1.0, 0.1, 0.1), Vector3(-side * 0.45, 3.62, 0), Color(0.25, 0.27, 0.32))
-	_sphere(root, 0.24, Vector3(-side * 0.9, 3.5, 0), Color(1.0, 0.9, 0.55)).material_override = _mat(Color(1.0, 0.9, 0.55), 1.4)
+	var dark := Color(0.2, 0.3, 0.34)
+	var det: Array = []
+	var lit: Array = []
+	_mb(det, Vector3(0, 0.26, 0), Vector3(0.44, 0.52, 0.44), dark)
+	_mb(det, Vector3(0, 0.62, 0), Vector3(0.3, 0.22, 0.3), dark.lightened(0.15))
+	# Braco curvo em 2 segmentos + luminaria
+	_mb(det, Vector3(-side * 0.55, 4.68, 0), Vector3(1.25, 0.09, 0.09), dark, -side * 0.16)
+	_mb(det, Vector3(-side * 1.28, 4.8, 0), Vector3(0.72, 0.08, 0.08), dark, side * 0.28)
+	_mb(det, Vector3(-side * 1.58, 4.72, 0), Vector3(0.64, 0.15, 0.32), dark)
+	# Banner vertical de rua (troca de cor por poste)
+	var banner_cols := [Color(0.92, 0.35, 0.5), Color(0.2, 0.65, 0.9),
+		Color(0.97, 0.7, 0.2), Color(0.45, 0.8, 0.45)]
+	var bc: Color = banner_cols[rng.randi() % banner_cols.size()]
+	_mb(det, Vector3(-side * 0.32, 4.05, 0), Vector3(0.68, 0.06, 0.06), dark)
+	_mb(det, Vector3(-side * 0.58, 3.38, 0), Vector3(0.05, 1.28, 0.56), bc)
+	_mb(lit, Vector3(-side * 0.62, 3.62, 0), Vector3(0.04, 0.36, 0.36),
+		Color(1.0, 0.97, 0.9), 0.0, 0.0, 0.78)
+	_mb(det, Vector3(-side * 0.62, 3.05, 0), Vector3(0.04, 0.14, 0.4), Color.WHITE)
+	_merged(root, det, false, 95.0)
+	_merged(root, lit, true, 95.0)
+	_cylinder(root, 0.06, 0.1, 4.45, Vector3(0, 2.42, 0), dark, Vector3.ZERO, 10)
+	_blob(root, 0.17, Vector3(-side * 1.58, 4.6, 0), Color(1.0, 0.9, 0.55),
+		Vector3(1.7, 0.55, 1.0), 1.6, false)
 	return root
 
 func _make_arch(z: float) -> Node3D:
@@ -386,108 +895,325 @@ func _make_stall(side: int, z: float) -> Node3D:
 	var root := Node3D.new()
 	root.position = Vector3(side * 6.4, 0, z)
 	add_child(root)
-	var colors := [Color(0.95, 0.4, 0.45), Color(0.2, 0.7, 0.95), Color(0.98, 0.72, 0.2), Color(0.45, 0.85, 0.5)]
+	var colors := [Color(0.95, 0.4, 0.45), Color(0.2, 0.7, 0.95),
+		Color(0.98, 0.72, 0.2), Color(0.45, 0.85, 0.5)]
 	var c: Color = colors[rng.randi() % colors.size()]
 	_box(root, Vector3(2.4, 1.1, 1.6), Vector3(0, 0.55, 0), Color(0.98, 0.94, 0.86))
-	for i in range(5):
-		_box(root, Vector3(0.58, 0.14, 2.1), Vector3(-1.16 + i * 0.58, 2.05, 0), c if i % 2 == 0 else Color.WHITE)
+	var det: Array = []
+	var lit: Array = []
+	var fx := -float(side)
+	# Painel frontal, postes, toldo listrado e babado
+	_mb(det, Vector3(fx * 1.22, 0.55, 0), Vector3(0.06, 0.85, 1.5), c.darkened(0.1))
 	for px in [-1.05, 1.05]:
 		for pz in [-0.8, 0.8]:
-			var post := MeshInstance3D.new()
-			var cyl := CylinderMesh.new()
-			cyl.top_radius = 0.06
-			cyl.bottom_radius = 0.06
-			cyl.height = 2.0
-			post.mesh = cyl
-			post.material_override = _mat(Color(0.5, 0.35, 0.22))
-			post.position = Vector3(px, 1.0, pz)
-			root.add_child(post)
-	# Doces coloridos na bancada
+			_mb(det, Vector3(px, 1.0, pz), Vector3(0.11, 2.05, 0.11), Color(0.5, 0.35, 0.22))
+	for i in range(5):
+		_mb(det, Vector3(-1.16 + i * 0.58, 2.08, 0), Vector3(0.58, 0.13, 2.15),
+			c if i % 2 == 0 else Color.WHITE)
+	for i in range(4):
+		_mb(det, Vector3(fx * 1.32, 1.92, -0.81 + i * 0.54), Vector3(0.06, 0.3, 0.52),
+			c if i % 2 == 0 else Color.WHITE)
+	# Cortina noren sob o toldo
+	for i in range(4):
+		_mb(det, Vector3(fx * 1.16, 1.6, -0.6 + i * 0.4), Vector3(0.05, 0.55, 0.34),
+			c.darkened(0.18) if i % 2 == 0 else Color(0.97, 0.94, 0.88))
+	# Placa no topo com letras acesas
+	_mb(det, Vector3(fx * 1.24, 2.38, 0), Vector3(0.08, 0.44, 1.75), c)
+	for i in range(4):
+		_mb(lit, Vector3(fx * 1.3, 2.38, -0.6 + i * 0.4), Vector3(0.04, 0.26, 0.24),
+			Color(1.0, 0.97, 0.9))
+	# Caixotes com fruta ao lado
+	_mb(det, Vector3(0.55, 0.26, 1.22), Vector3(0.85, 0.52, 0.7), Color(0.66, 0.48, 0.3))
+	_mb(det, Vector3(0.55, 0.78, 1.22), Vector3(0.8, 0.5, 0.66), Color(0.72, 0.54, 0.34))
 	for i in range(6):
-		_sphere(root, 0.21, Vector3(-0.85 + (i % 3) * 0.85, 1.28, -0.35 + (i / 3) * 0.7),
-			colors[rng.randi() % colors.size()])
-	# Cartaz com avatar do ReiAnix
-	var posters := ["play_raposa", "filmando", "cinema_raposa", "pipoca_raposa", "video_raposa", "tablet_raposa"]
-	var poster := _box(root, Vector3(0.08, 1.5, 1.5), Vector3(-side * 1.28, 1.55, 0), Color.WHITE)
+		_mb(lit, Vector3(0.3 + (i % 3) * 0.26, 1.1, 1.08 + (i / 3) * 0.3),
+			Vector3(0.19, 0.19, 0.19), colors[rng.randi() % colors.size()])
+	# Cavalete de cardapio na calcada
+	_mb(det, Vector3(fx * 1.62, 0.42, 0.95), Vector3(0.06, 0.85, 0.62), Color(0.97, 0.95, 0.9),
+		side * 0.24)
+	_mb(det, Vector3(fx * 1.66, 0.62, 0.95), Vector3(0.04, 0.14, 0.48), c, side * 0.24)
+	_mb(det, Vector3(fx * 1.68, 0.38, 0.95), Vector3(0.04, 0.08, 0.42),
+		Color(0.35, 0.36, 0.42), side * 0.24)
+	_merged(root, det, false, 90.0)
+	_merged(root, lit, true, 90.0)
+	# Doces na bancada + lanternas acesas
+	for i in range(6):
+		_blob(root, 0.21, Vector3(-0.85 + (i % 3) * 0.85, 1.3, -0.35 + (i / 3) * 0.7),
+			colors[rng.randi() % colors.size()], Vector3.ONE, 0.0, false)
+	for i in range(3):
+		_blob(root, 0.17, Vector3(fx * 1.3, 1.98, -0.62 + i * 0.62),
+			colors[(i + 1) % colors.size()], Vector3(1, 1.25, 1), 0.95, false)
+	# Cartaz com avatar do ReiAnix (face para a camera)
+	var posters := ["play_raposa", "filmando", "cinema_raposa",
+		"pipoca_raposa", "video_raposa", "tablet_raposa"]
+	var poster := _box(root, Vector3(1.5, 1.5, 0.08), Vector3(0, 1.5, 0.86), Color.WHITE)
 	poster.material_override = _tex_mat("res://assets/%s.png" % posters[rng.randi() % posters.size()])
+	poster.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	return root
 
 # ---------- personagem (boneco do ReiAnix) ----------
 func _build_player() -> void:
 	player = Node3D.new()
 	add_child(player)
+	for key in ["main_parts", "accent_parts", "accent_light", "accent_dark", "glow_parts", "hair_back"]:
+		body_parts[key] = []
 	var skin := Color(1.0, 0.85, 0.7)
-	var hair := Color(0.78, 0.83, 0.98)
-	# Pernas com tenis (animadas na corrida)
+	var skin_dark := Color(0.94, 0.72, 0.56)
+	var hair := Color(0.7, 0.77, 0.97)
+	var hair_dark := Color(0.58, 0.64, 0.9)
+	var hair_light := Color(0.92, 0.95, 1.0)
+	var main_c := Color(0.12, 0.55, 0.95)
+	var pants := Color(0.2, 0.22, 0.34)
+	var pants_dark := Color(0.14, 0.16, 0.26)
+	var dark := Color(0.1, 0.12, 0.2)
+	var scarf_c := Color(0.95, 0.35, 0.45)
+	var scarf_dark := Color(0.8, 0.24, 0.36)
+	var fox := Color(0.98, 0.62, 0.35)
+	var gold := Color(0.98, 0.8, 0.3)
+
+	var rig := _pivot(player, Vector3.ZERO)
+	body_parts["rig"] = rig
+	var hips := _pivot(rig, Vector3(0, 0.92, 0))
+	body_parts["hips"] = hips
+	# Pelve / shorts / cinto
+	_sphere(hips, 0.34, Vector3(0, 0.02, 0), pants, Vector3(1.05, 0.72, 0.85))
+	_torus(hips, 0.27, 0.36, Vector3(0, 0.15, 0), pants_dark, Vector3.ZERO, Vector3(1.0, 0.55, 0.85))
+	_plain(_box(hips, Vector3(0.16, 0.1, 0.05), Vector3(0, 0.15, -0.3), gold))
 	for side in [-1, 1]:
-		var leg := Node3D.new()
-		leg.position = Vector3(side * 0.2, 0.78, 0)
-		player.add_child(leg)
-		_capsule(leg, 0.15, 0.72, Vector3(0, -0.3, 0), Color(0.2, 0.22, 0.34))
-		_box(leg, Vector3(0.26, 0.16, 0.46), Vector3(0, -0.68, -0.07), Color(0.98, 0.4, 0.42))
-		_box(leg, Vector3(0.28, 0.07, 0.48), Vector3(0, -0.76, -0.07), Color.WHITE)
+		_plain(_box(hips, Vector3(0.14, 0.16, 0.04), Vector3(side * 0.24, 0.02, -0.26), pants_dark))
+	# Cauda de raposa em 3 segmentos (laranja, ponta branca)
+	var tail1 := _pivot(hips, Vector3(0, -0.05, 0.28))
+	body_parts["tail1"] = tail1
+	_sphere(tail1, 0.2, Vector3(0, 0.02, 0.2), fox, Vector3(0.85, 0.85, 1.6))
+	var tail2 := _pivot(tail1, Vector3(0, 0.03, 0.36))
+	body_parts["tail2"] = tail2
+	_sphere(tail2, 0.17, Vector3(0, 0.05, 0.18), fox, Vector3(0.8, 0.8, 1.6))
+	var tail3 := _pivot(tail2, Vector3(0, 0.04, 0.3))
+	body_parts["tail3"] = tail3
+	_sphere(tail3, 0.14, Vector3(0, 0.04, 0.15), Color.WHITE, Vector3(0.75, 0.75, 1.5))
+	_cone(tail3, 0.01, 0.11, 0.28, Vector3(0, 0.05, 0.3), Color.WHITE, Vector3(90, 0, 0))
+	# Pernas articuladas: coxa -> joelho -> canela -> tenis
+	for side in [-1, 1]:
+		var leg := _pivot(hips, Vector3(side * 0.2, -0.06, 0))
 		body_parts["leg%d" % side] = leg
-	# Corpo (moletom, cor muda por personagem)
-	var torso := _capsule(player, 0.42, 1.05, Vector3(0, 1.18, 0), Color(0.12, 0.55, 0.95))
+		_capsule(leg, 0.165, 0.54, Vector3(0, -0.2, 0), pants)
+		_cone(leg, 0.19, 0.205, 0.17, Vector3(0, -0.1, 0), pants_dark)
+		_reg("accent_parts", _capsule(leg, 0.035, 0.4, Vector3(side * 0.16, -0.22, 0), main_c))
+		var knee := _pivot(leg, Vector3(0, -0.4, 0))
+		body_parts["knee%d" % side] = knee
+		_sphere(knee, 0.135, Vector3.ZERO, pants.lightened(0.08))
+		_capsule(knee, 0.125, 0.48, Vector3(0, -0.18, 0), pants)
+		_capsule(knee, 0.115, 0.2, Vector3(0, -0.34, 0), Color.WHITE)
+		_reg("accent_parts", _torus(knee, 0.09, 0.125, Vector3(0, -0.28, 0), main_c))
+		var shoe := _pivot(knee, Vector3(0, -0.4, 0.02))
+		body_parts["shoe%d" % side] = shoe
+		_box(shoe, Vector3(0.27, 0.09, 0.5), Vector3(0, -0.015, -0.07), Color.WHITE)
+		_plain(_sphere(shoe, 0.135, Vector3(0, -0.015, -0.3), Color.WHITE, Vector3(1, 0.38, 1)))
+		_reg("accent_parts", _box(shoe, Vector3(0.28, 0.045, 0.48), Vector3(0, 0.035, -0.07), main_c))
+		_sphere(shoe, 0.16, Vector3(0, 0.075, -0.08), Color(0.98, 0.4, 0.42), Vector3(0.88, 0.62, 1.55))
+		_sphere(shoe, 0.14, Vector3(0, 0.055, -0.27), Color.WHITE, Vector3(0.92, 0.55, 1.0))
+		_box(shoe, Vector3(0.24, 0.16, 0.1), Vector3(0, 0.08, 0.13), dark)
+		var tongue := _reg("accent_dark", _box(shoe, Vector3(0.16, 0.2, 0.05), Vector3(0, 0.16, -0.02), main_c.darkened(0.3)))
+		tongue.rotation_degrees = Vector3(-25, 0, 0)
+		for i in range(3):
+			var lace := _plain(_box(shoe, Vector3(0.17, 0.025, 0.045), Vector3(0, 0.145 + i * 0.012, -0.16 + i * 0.07), Color.WHITE))
+			lace.rotation_degrees = Vector3(-18, 0, 0)
+		_plain(_box(shoe, Vector3(0.02, 0.06, 0.3), Vector3(side * 0.145, 0.07, -0.07), Color.WHITE))
+		_reg("glow_parts", _plain(_sphere(shoe, 0.035, Vector3(side * 0.15, 0.05, 0.1), Color(0.2, 0.85, 1.0))))
+	# Tronco (moletom) sobre o spine
+	var spine := _pivot(hips, Vector3(0, 0.12, 0))
+	body_parts["spine"] = spine
+	var torso := _capsule(spine, 0.4, 1.02, Vector3(0, 0.2, 0), main_c)
+	torso.scale = Vector3(1.02, 1.0, 0.88)
 	body_parts["torso"] = torso
-	_box(player, Vector3(0.52, 0.3, 0.14), Vector3(0, 0.92, -0.38), Color(0, 0, 0, 0.0)).visible = false
-	# Mochila
-	body_parts["backpack"] = _box(player, Vector3(0.56, 0.72, 0.3), Vector3(0, 1.22, 0.44), Color(0.98, 0.72, 0.2))
-	# Bracos animados
+	_reg("accent_light", _sphere(spine, 0.34, Vector3(0, 0.16, -0.16), main_c.lightened(0.35), Vector3(0.95, 1.15, 0.72)))
+	_reg("accent_dark", _torus(spine, 0.3, 0.41, Vector3(0, -0.24, 0), main_c.darkened(0.3), Vector3.ZERO, Vector3(1.02, 0.5, 0.88)))
+	_reg("accent_dark", _torus(spine, 0.2, 0.3, Vector3(0, 0.66, 0), main_c.darkened(0.3), Vector3.ZERO, Vector3(1.0, 0.6, 0.9)))
+	_plain(_box(spine, Vector3(0.045, 0.62, 0.03), Vector3(0, 0.28, -0.375), dark))
+	_plain(_box(spine, Vector3(0.06, 0.1, 0.04), Vector3(0, -0.02, -0.38), gold))
+	_reg("accent_dark", _box(spine, Vector3(0.44, 0.26, 0.1), Vector3(0, -0.08, -0.34), main_c.darkened(0.3)))
 	for side in [-1, 1]:
-		var arm := Node3D.new()
-		arm.position = Vector3(side * 0.48, 1.48, 0)
-		player.add_child(arm)
-		var sleeve := _capsule(arm, 0.14, 0.66, Vector3(0, -0.28, 0), Color(0.12, 0.55, 0.95))
-		_sphere(arm, 0.14, Vector3(0, -0.62, 0), skin)
+		var opening := _reg("accent_parts", _box(spine, Vector3(0.07, 0.2, 0.05), Vector3(side * 0.2, -0.02, -0.38), main_c))
+		opening.rotation_degrees = Vector3(0, 0, side * 35)
+	_plain(_box(spine, Vector3(0.56, 0.09, 0.04), Vector3(0, 0.48, -0.35), Color.WHITE))
+	_reg("accent_dark", _plain(_box(spine, Vector3(0.56, 0.05, 0.04), Vector3(0, 0.4, -0.36), main_c.darkened(0.3))))
+	# Patinha no peito
+	_plain(_sphere(spine, 0.055, Vector3(-0.2, 0.3, -0.38), Color.WHITE, Vector3(1.1, 0.9, 0.35)))
+	for i in range(3):
+		_plain(_sphere(spine, 0.028, Vector3(-0.26 + i * 0.06, 0.38, -0.38), Color.WHITE, Vector3(1, 1.2, 0.35)))
+	# Capuz atras do pescoco + cordoes na frente
+	_reg("accent_dark", _sphere(spine, 0.3, Vector3(0, 0.58, 0.3), main_c.darkened(0.3), Vector3(1.15, 0.85, 0.75)))
+	_reg("accent_parts", _torus(spine, 0.2, 0.29, Vector3(0, 0.62, 0.37), main_c, Vector3(65, 0, 0)))
+	for side in [-1, 1]:
+		var string_p := _pivot(spine, Vector3(side * 0.11, 0.6, -0.3))
+		body_parts["string%d" % side] = string_p
+		_plain(_capsule(string_p, 0.028, 0.34, Vector3(0, -0.16, 0), Color.WHITE))
+		_plain(_sphere(string_p, 0.04, Vector3(0, -0.35, 0), gold))
+	# Alcas da mochila sobre os ombros (presas no spine, nao na mochila)
+	for side in [-1, 1]:
+		var strap := _reg("accent_dark", _capsule(spine, 0.07, 0.62, Vector3(side * 0.33, 0.36, -0.16), main_c.darkened(0.3)))
+		strap.rotation_degrees = Vector3(38, 0, side * 6)
+		_plain(_box(spine, Vector3(0.09, 0.1, 0.04), Vector3(side * 0.34, 0.3, -0.35), dark))
+	# Mochila detalhada (grupo proprio para o quique com atraso)
+	var pack := _pivot(spine, Vector3(0, 0.18, 0.46))
+	body_parts["backpack_group"] = pack
+	body_parts["backpack"] = _box(pack, Vector3(0.58, 0.74, 0.3), Vector3.ZERO, Color(0.98, 0.72, 0.2))
+	for cx in [-0.26, 0.26]:
+		for cy in [-0.33, 0.33]:
+			_reg("accent_light", _sphere(pack, 0.14, Vector3(cx, cy, 0), main_c.lightened(0.35), Vector3(1, 1, 1.05)))
+	_reg("accent_parts", _box(pack, Vector3(0.6, 0.24, 0.34), Vector3(0, 0.3, 0.01), main_c))
+	_reg("glow_parts", _plain(_box(pack, Vector3(0.44, 0.06, 0.02), Vector3(0, 0.12, 0.19), Color(0.2, 0.85, 1.0))))
+	_torus(pack, 0.09, 0.14, Vector3(0, 0.44, 0), dark, Vector3(90, 0, 0))
+	_reg("accent_parts", _box(pack, Vector3(0.4, 0.34, 0.12), Vector3(0, -0.12, 0.2), main_c))
+	_plain(_box(pack, Vector3(0.34, 0.035, 0.03), Vector3(0, 0.03, 0.27), dark))
+	_plain(_sphere(pack, 0.07, Vector3(0, -0.16, 0.27), Color.WHITE, Vector3(1.1, 0.9, 0.35)))
+	for i in range(3):
+		_plain(_sphere(pack, 0.035, Vector3(-0.08 + i * 0.08, -0.05, 0.27), Color.WHITE, Vector3(1, 1.2, 0.35)))
+	_reg("accent_dark", _box(pack, Vector3(0.1, 0.3, 0.24), Vector3(-0.34, -0.15, 0), main_c.darkened(0.3)))
+	_cone(pack, 0.085, 0.095, 0.34, Vector3(0.37, -0.05, 0), Color(0.45, 0.85, 0.98))
+	_plain(_capsule(pack, 0.045, 0.1, Vector3(0.37, 0.16, 0), scarf_c))
+	var charm := _pivot(pack, Vector3(0.3, -0.38, 0.16))
+	body_parts["charm"] = charm
+	_plain(_capsule(charm, 0.018, 0.16, Vector3(0, -0.07, 0), dark))
+	_plain(_sphere(charm, 0.07, Vector3(0, -0.2, 0), gold, Vector3(1, 1, 0.55)))
+	_plain(_cone(charm, 0.01, 0.05, 0.12, Vector3(0, -0.3, 0), gold, Vector3(180, 0, 0)))
+	# Bracos articulados: ombro -> cotovelo -> mao com dedos
+	for side in [-1, 1]:
+		var arm := _pivot(spine, Vector3(side * 0.47, 0.52, 0))
 		body_parts["arm%d" % side] = arm
-		body_parts["sleeve%d" % side] = sleeve
-	# Cabeca, cabelo, orelhas de raposa e fone
-	_sphere(player, 0.46, Vector3(0, 2.02, 0), skin)
-	_sphere(player, 0.49, Vector3(0, 2.16, 0.08), hair, Vector3(1.04, 0.9, 1.04))
-	_sphere(player, 0.34, Vector3(0, 2.38, -0.14), hair, Vector3(1.2, 0.62, 0.95))
-	for spike in range(5):
-		var cone := MeshInstance3D.new()
-		var cm := CylinderMesh.new()
-		cm.top_radius = 0.01
-		cm.bottom_radius = 0.14
-		cm.height = 0.5
-		cone.mesh = cm
-		cone.material_override = _mat(hair)
-		cone.position = Vector3(-0.32 + spike * 0.16, 2.52, 0.05)
-		cone.rotation_degrees = Vector3(-18, 0, -22 + spike * 11)
-		cone.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
-		player.add_child(cone)
-	# Cachecol voando e rabo de raposa
-	var scarf := _box(player, Vector3(0.62, 0.2, 0.62), Vector3(0, 1.62, 0), Color(0.95, 0.35, 0.45))
-	scarf.rotation_degrees = Vector3(8, 0, 0)
-	body_parts["scarf"] = _box(player, Vector3(0.3, 0.1, 0.85), Vector3(0.18, 1.55, 0.62), Color(0.95, 0.35, 0.45))
-	_sphere(player, 0.3, Vector3(0, 0.72, 0.55), Color.WHITE, Vector3(0.85, 0.85, 1.7))
-	_sphere(player, 0.2, Vector3(0, 0.78, 0.95), Color(0.98, 0.62, 0.35), Vector3(0.8, 0.8, 1.2))
+		_reg("main_parts", _sphere(arm, 0.19, Vector3.ZERO, main_c))
+		body_parts["sleeve%d" % side] = _capsule(arm, 0.145, 0.54, Vector3(0, -0.24, 0), main_c)
+		_plain(_torus(arm, 0.11, 0.155, Vector3(0, -0.34, 0), Color.WHITE))
+		var elbow := _pivot(arm, Vector3(0, -0.46, 0))
+		body_parts["elbow%d" % side] = elbow
+		_reg("main_parts", _sphere(elbow, 0.115, Vector3.ZERO, main_c))
+		_reg("main_parts", _capsule(elbow, 0.115, 0.46, Vector3(0, -0.2, 0), main_c))
+		_reg("accent_dark", _torus(elbow, 0.09, 0.13, Vector3(0, -0.38, 0), main_c.darkened(0.3)))
+		_sphere(elbow, 0.13, Vector3(0, -0.5, -0.02), skin, Vector3(0.85, 1.1, 0.9))
+		_plain(_sphere(elbow, 0.055, Vector3(-side * 0.09, -0.48, -0.08), skin))
+		for i in range(3):
+			var finger := _plain(_capsule(elbow, 0.032, 0.13, Vector3((i - 1) * 0.065, -0.62, -0.03), skin))
+			finger.rotation_degrees = Vector3(18, 0, 0)
+	# Cabeca (pivo no pescoco para estabilizar o olhar)
+	var head := _pivot(spine, Vector3(0, 0.74, 0))
+	body_parts["head"] = head
+	_capsule(head, 0.13, 0.24, Vector3(0, -0.02, 0), skin)
+	_sphere(head, 0.41, Vector3(0, 0.28, 0), skin, Vector3(0.96, 1.02, 0.92))
+	_sphere(head, 0.3, Vector3(0, 0.1, -0.08), skin, Vector3(0.9, 0.75, 0.85))
 	for side in [-1, 1]:
-		var ear := MeshInstance3D.new()
-		var prism := PrismMesh.new()
-		prism.size = Vector3(0.24, 0.42, 0.12)
-		ear.mesh = prism
-		ear.material_override = _mat(Color.WHITE)
-		ear.position = Vector3(side * 0.3, 2.48, 0.02)
-		ear.rotation_degrees = Vector3(0, 0, side * -14)
-		ear.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
-		player.add_child(ear)
-		var phone := _capsule(player, 0.17, 0.4, Vector3(side * 0.42, 2.0, 0), Color(0.1, 0.12, 0.2))
-		phone.rotation_degrees = Vector3(0, 0, 90)
-		_sphere(player, 0.09, Vector3(side * 0.52, 2.0, 0), Color(0.2, 0.85, 1.0)).material_override = _mat(Color(0.2, 0.85, 1.0), 1.2)
-	# Olhos e bochechas (de costas para a camera, aparecem ao virar/pular)
+		_sphere(head, 0.09, Vector3(side * 0.39, 0.26, 0), skin, Vector3(0.45, 1, 0.7))
+		# Olho anime em camadas (pivo para piscar)
+		var eye := _pivot(head, Vector3(side * 0.145, 0.3, -0.35))
+		body_parts["eye%d" % side] = eye
+		_plain(_sphere(eye, 0.085, Vector3.ZERO, Color.WHITE, Vector3(0.75, 1.25, 0.35)))
+		_plain(_sphere(eye, 0.052, Vector3(0, -0.01, -0.035), Color(0.25, 0.45, 0.95), Vector3(0.8, 1.3, 0.3)))
+		_plain(_sphere(eye, 0.026, Vector3(0, -0.01, -0.055), Color(0.08, 0.07, 0.14), Vector3(0.8, 1.3, 0.3)))
+		_plain(_sphere(eye, 0.02, Vector3(-0.02, 0.035, -0.065), Color.WHITE)).material_override = _mat(Color.WHITE, 1.0)
+		var lash := _plain(_sphere(eye, 0.07, Vector3(0, 0.1, -0.01), Color(0.16, 0.13, 0.24), Vector3(1.35, 0.3, 0.35)))
+		lash.rotation_degrees = Vector3(0, 0, side * -16)
+		var brow := _plain(_capsule(head, 0.02, 0.17, Vector3(side * 0.15, 0.48, -0.35), hair_dark))
+		brow.rotation_degrees = Vector3(0, 0, 90 - side * 12)
+		_plain(_sphere(head, 0.085, Vector3(side * 0.25, 0.16, -0.31), Color(0.98, 0.62, 0.68), Vector3(1, 0.6, 0.35)))
+		for i in range(3):
+			_plain(_sphere(head, 0.012, Vector3(side * (0.17 + i * 0.045), 0.2, -0.36), skin_dark))
+	_plain(_sphere(head, 0.035, Vector3(0, 0.2, -0.385), skin_dark))
+	_plain(_sphere(head, 0.05, Vector3(0, 0.1, -0.365), Color(0.72, 0.3, 0.38), Vector3(1.1, 0.55, 0.35)))
+	_plain(_sphere(head, 0.032, Vector3(0, 0.085, -0.375), Color(0.98, 0.55, 0.62), Vector3(1.1, 0.5, 0.3)))
+	_plain(_box(head, Vector3(0.055, 0.03, 0.02), Vector3(0, 0.125, -0.375), Color.WHITE))
+	# Cabelo em camadas: massa traseira, topo, franja, laterais, costas, espetos
+	_sphere(head, 0.44, Vector3(0, 0.36, 0.1), hair, Vector3(1.03, 1.06, 1.0))
+	_sphere(head, 0.4, Vector3(0, 0.48, -0.02), hair, Vector3(1.05, 0.82, 1.0))
+	_plain(_sphere(head, 0.3, Vector3(-0.12, 0.62, 0.14), hair_light, Vector3(1.1, 0.45, 0.9)))
+	for i in range(6):
+		var fx := -0.3 + i * 0.12
+		var flen := 0.4 - absf(fx) * 0.35
+		_cone(head, 0.085, 0.012, flen, Vector3(fx, 0.54 - flen * 0.28, -0.3), hair, Vector3(28, 0, -fx * 55.0))
 	for side in [-1, 1]:
-		_sphere(player, 0.055, Vector3(side * 0.15, 2.0, -0.38), Color(0.12, 0.1, 0.16), Vector3(1, 1.5, 0.5))
-		_sphere(player, 0.09, Vector3(side * 0.26, 1.88, -0.34), Color(0.98, 0.62, 0.68), Vector3(1, 0.65, 0.4))
+		var lock := _pivot(head, Vector3(side * 0.4, 0.48, -0.1))
+		body_parts["lock%d" % side] = lock
+		var lock_mesh := _capsule(lock, 0.11, 0.52, Vector3(0, -0.24, 0), hair)
+		lock_mesh.scale = Vector3(1, 1, 0.75)
+		_cone(lock, 0.1, 0.01, 0.3, Vector3(0, -0.58, 0), hair)
+		_plain(_capsule(lock, 0.035, 0.4, Vector3(side * 0.05, -0.22, -0.07), hair_light))
+	for i in range(5):
+		var bx := -0.28 + i * 0.14
+		var blen := 0.62 - absf(bx) * 0.45
+		var back_lock := _pivot(head, Vector3(bx, 0.44, 0.38))
+		(body_parts["hair_back"] as Array).append(back_lock)
+		_cone(back_lock, 0.11, 0.015, blen, Vector3(0, -blen * 0.42, 0.05), hair if i % 2 == 0 else hair_dark, Vector3(-12, 0, bx * 30.0))
+	for i in range(5):
+		var sx := -0.32 + i * 0.16
+		_cone(head, 0.01, 0.13, 0.44, Vector3(sx, 0.74, 0.16), hair, Vector3(26, 0, -sx * 70.0))
+	_torus(head, 0.1, 0.145, Vector3(0.08, 0.8, -0.05), hair, Vector3(90, 0, -18))
+	# Orelhas de raposa com pivo (parte interna rosa)
+	for side in [-1, 1]:
+		var ear := _pivot(head, Vector3(side * 0.27, 0.66, 0.04))
+		body_parts["ear%d" % side] = ear
+		var outer := _cone(ear, 0.015, 0.17, 0.5, Vector3(0, 0.22, 0), Color(1, 0.86, 0.68))
+		outer.scale = Vector3(1, 1, 0.55)
+		var inner := _cone(ear, 0.01, 0.1, 0.34, Vector3(0, 0.18, -0.055), Color(0.98, 0.62, 0.7))
+		inner.scale = Vector3(1, 1, 0.4)
+		_cone(ear, 0.01, 0.05, 0.16, Vector3(side * 0.13, 0.3, 0), hair, Vector3(0, 0, side * -55))
+	# Fone de ouvido: arco, conchas, anel luminoso, microfone
+	_torus(head, 0.42, 0.485, Vector3(0, 0.3, 0.02), dark, Vector3(90, 0, 0))
+	for side in [-1, 1]:
+		var cup := _capsule(head, 0.175, 0.4, Vector3(side * 0.44, 0.28, 0), dark)
+		cup.rotation_degrees = Vector3(0, 0, 90)
+		_torus(head, 0.11, 0.17, Vector3(side * 0.4, 0.28, 0), Color(0.32, 0.34, 0.42), Vector3(0, 90, 0))
+		var disc := _reg("accent_parts", _cone(head, 0.13, 0.13, 0.06, Vector3(side * 0.55, 0.28, 0), main_c, Vector3(0, 0, 90)))
+		disc.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_reg("glow_parts", _plain(_torus(head, 0.08, 0.105, Vector3(side * 0.575, 0.28, 0), Color(0.2, 0.85, 1.0), Vector3(0, 90, 0))))
+		_reg("glow_parts", _plain(_sphere(head, 0.04, Vector3(side * 0.575, 0.28, 0), Color(0.2, 0.85, 1.0), Vector3(0.35, 1, 1))))
+	var mic_arm := _plain(_capsule(head, 0.025, 0.42, Vector3(0.46, 0.08, -0.2), dark))
+	mic_arm.rotation_degrees = Vector3(55, 0, -15)
+	var mic_tip := _reg("accent_parts", _capsule(head, 0.05, 0.14, Vector3(0.34, -0.02, -0.36), main_c))
+	mic_tip.rotation_degrees = Vector3(70, 0, 0)
+	# Cachecol: voltas, no, ponta curta na frente, cauda longa articulada atras
+	_torus(spine, 0.23, 0.35, Vector3(0, 0.62, 0), scarf_c, Vector3.ZERO, Vector3(1, 0.62, 0.92))
+	_torus(spine, 0.25, 0.36, Vector3(0, 0.54, 0), scarf_dark, Vector3(6, 0, 0), Vector3(1, 0.55, 0.92))
+	_sphere(spine, 0.13, Vector3(0.2, 0.56, -0.26), scarf_c, Vector3(1, 0.8, 0.8))
+	var front_tail := _box(spine, Vector3(0.2, 0.34, 0.07), Vector3(0.22, 0.38, -0.34), scarf_c)
+	front_tail.rotation_degrees = Vector3(-8, 0, 4)
+	_plain(_box(spine, Vector3(0.2, 0.05, 0.075), Vector3(0.225, 0.27, -0.365), Color.WHITE))
+	for i in range(4):
+		_plain(_box(spine, Vector3(0.03, 0.09, 0.02), Vector3(0.16 + i * 0.045, 0.17, -0.36), scarf_dark))
+	var scarf := _pivot(spine, Vector3(0.18, 0.6, 0.3))
+	body_parts["scarf"] = scarf
+	_box(scarf, Vector3(0.3, 0.09, 0.5), Vector3(0, 0, 0.25), scarf_c)
+	_plain(_box(scarf, Vector3(0.31, 0.095, 0.07), Vector3(0, 0, 0.41), Color.WHITE))
+	var scarf2 := _pivot(scarf, Vector3(0, 0, 0.5))
+	body_parts["scarf2"] = scarf2
+	_box(scarf2, Vector3(0.27, 0.08, 0.44), Vector3(0, 0, 0.22), scarf_c)
+	_plain(_box(scarf2, Vector3(0.28, 0.085, 0.07), Vector3(0, 0, 0.35), scarf_dark))
+	var scarf3 := _pivot(scarf2, Vector3(0, 0, 0.44))
+	body_parts["scarf3"] = scarf3
+	_box(scarf3, Vector3(0.24, 0.07, 0.36), Vector3(0, 0, 0.18), scarf_c)
+	_plain(_box(scarf3, Vector3(0.25, 0.075, 0.07), Vector3(0, 0, 0.28), Color.WHITE))
+	for i in range(4):
+		_plain(_box(scarf3, Vector3(0.035, 0.02, 0.12), Vector3(-0.085 + i * 0.057, 0, 0.4), scarf_dark))
+	var scarf_b := _pivot(spine, Vector3(-0.16, 0.58, 0.3))
+	body_parts["scarf_b"] = scarf_b
+	_box(scarf_b, Vector3(0.24, 0.08, 0.46), Vector3(0, 0, 0.23), scarf_dark)
+	_plain(_box(scarf_b, Vector3(0.25, 0.085, 0.06), Vector3(0, 0, 0.38), Color.WHITE))
 
 func _apply_character() -> void:
 	var c: Dictionary = CHARACTERS[character]
-	body_parts.torso.material_override = _mat(c.color)
-	body_parts["sleeve-1"].material_override = _mat(c.color)
-	body_parts["sleeve1"].material_override = _mat(c.color)
-	body_parts.backpack.material_override = _mat(c.color.lightened(0.35))
+	var col: Color = c.color
+	body_parts.torso.material_override = _mat(col)
+	body_parts["sleeve-1"].material_override = _mat(col)
+	body_parts["sleeve1"].material_override = _mat(col)
+	body_parts.backpack.material_override = _mat(col.lightened(0.35))
+	if body_parts.has("main_parts"):
+		for part in body_parts["main_parts"]:
+			(part as MeshInstance3D).material_override = _mat(col)
+		for part in body_parts["accent_parts"]:
+			(part as MeshInstance3D).material_override = _mat(col.darkened(0.12))
+		for part in body_parts["accent_light"]:
+			(part as MeshInstance3D).material_override = _mat(col.lightened(0.35))
+		for part in body_parts["accent_dark"]:
+			(part as MeshInstance3D).material_override = _mat(col.darkened(0.32))
+		for part in body_parts["glow_parts"]:
+			(part as MeshInstance3D).material_override = _mat(col.lightened(0.25), 1.3)
 	for i in range(char_buttons.size()):
 		var b: Button = char_buttons[i]
 		b.modulate = Color(1, 1, 1) if i == character else Color(0.72, 0.72, 0.78)
@@ -498,27 +1224,21 @@ func _label(parent: Control, text: String, size: int, color := Color.WHITE) -> L
 	var l := Label.new()
 	l.text = text
 	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	l.add_theme_font_size_override("font_size", size)
 	l.add_theme_color_override("font_color", color)
-	l.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.55))
-	l.add_theme_constant_override("shadow_offset_x", 3)
+	l.add_theme_color_override("font_outline_color", Color(0.05, 0.07, 0.2, 0.9))
+	l.add_theme_constant_override("outline_size", maxi(4, size / 9))
+	l.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.45))
+	l.add_theme_constant_override("shadow_offset_x", 2)
 	l.add_theme_constant_override("shadow_offset_y", 3)
 	parent.add_child(l)
 	return l
 
 func _panel(parent: Control) -> PanelContainer:
 	var p := PanelContainer.new()
-	var style := StyleBoxFlat.new()
-	style.bg_color = Color(0.08, 0.1, 0.24, 0.82)
-	style.corner_radius_top_left = 36
-	style.corner_radius_top_right = 36
-	style.corner_radius_bottom_left = 36
-	style.corner_radius_bottom_right = 36
-	style.content_margin_left = 42
-	style.content_margin_right = 42
-	style.content_margin_top = 36
-	style.content_margin_bottom = 36
-	p.add_theme_stylebox_override("panel", style)
+	p.add_theme_stylebox_override("panel", _ui_style(Color(0.07, 0.09, 0.24, 0.9), 32, Color(1, 1, 1, 0.16), 2, 36, 30))
 	parent.add_child(p)
 	return p
 
@@ -547,144 +1267,114 @@ func _build_chaser() -> void:
 func _build_ui() -> void:
 	var layer := CanvasLayer.new()
 	add_child(layer)
-	hud = Label.new()
-	hud.position = Vector2(28, 22)
-	hud.add_theme_font_size_override("font_size", 42)
-	hud.add_theme_color_override("font_color", Color.WHITE)
-	hud.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.6))
-	hud.add_theme_constant_override("shadow_offset_x", 2)
-	hud.add_theme_constant_override("shadow_offset_y", 2)
-	layer.add_child(hud)
-	# Menu inicial com os personagens do ReiAnix
-	menu = CenterContainer.new()
-	menu.set_anchors_preset(Control.PRESET_FULL_RECT)
-	layer.add_child(menu)
-	var panel := _panel(menu)
-	var vbox := VBoxContainer.new()
-	vbox.add_theme_constant_override("separation", 18)
-	panel.add_child(vbox)
-	_label(vbox, "ReiDash", 92, Color(0.55, 0.9, 1.0))
-	_label(vbox, "Corrida infinita com os personagens do ReiAnix", 30, Color(0.88, 0.92, 1.0))
-	_label(vbox, "Escolha seu personagem", 34)
-	var grid := GridContainer.new()
-	grid.columns = 3
-	grid.add_theme_constant_override("h_separation", 16)
-	grid.add_theme_constant_override("v_separation", 16)
-	vbox.add_child(grid)
-	for i in range(CHARACTERS.size()):
-		var c: Dictionary = CHARACTERS[i]
-		var cell := VBoxContainer.new()
-		grid.add_child(cell)
-		var b := Button.new()
-		b.custom_minimum_size = Vector2(150, 150)
-		b.icon = load("res://assets/%s.png" % c.file)
-		b.expand_icon = true
-		b.pressed.connect(func() -> void:
-			if unlocked[i]:
-				character = i
-				_apply_character()
-			elif bank >= i * 100:
-				bank -= i * 100
-				unlocked[i] = true
-				character = i
-				_save()
-				_apply_character()
-				sfx.power.play()
-			_update_menu_info())
-		cell.add_child(b)
-		char_buttons.append(b)
-		_label(cell, c.name, 28)
-	var play := Button.new()
-	play.text = "JOGAR"
-	play.custom_minimum_size = Vector2(340, 92)
-	play.add_theme_font_size_override("font_size", 48)
-	var play_style := StyleBoxFlat.new()
-	play_style.bg_color = Color(0.12, 0.72, 0.42)
-	play_style.corner_radius_top_left = 28
-	play_style.corner_radius_top_right = 28
-	play_style.corner_radius_bottom_left = 28
-	play_style.corner_radius_bottom_right = 28
-	play.add_theme_stylebox_override("normal", play_style)
-	play.add_theme_stylebox_override("hover", play_style)
-	play.add_theme_stylebox_override("pressed", play_style)
-	play.pressed.connect(_start_run)
-	vbox.add_child(play)
-	menu_info = _label(vbox, "", 28, Color(0.8, 0.86, 1.0))
-	_update_menu_info()
+	_build_hud(layer)
+	_build_menu(layer)
+	# Botao de pausa (acima de tudo, inclusive do overlay de pausa)
 	pause_btn = Button.new()
 	pause_btn.text = "II"
-	pause_btn.position = Vector2(620, 18)
-	pause_btn.custom_minimum_size = Vector2(72, 72)
-	pause_btn.add_theme_font_size_override("font_size", 36)
+	pause_btn.anchor_left = 1.0
+	pause_btn.anchor_right = 1.0
+	pause_btn.offset_left = -92
+	pause_btn.offset_right = -20
+	pause_btn.offset_top = 16
+	pause_btn.offset_bottom = 88
+	pause_btn.focus_mode = Control.FOCUS_NONE
+	pause_btn.add_theme_font_size_override("font_size", 34)
+	_ui_paint_button(pause_btn, Color(UI_NAVY, 0.85), Color.WHITE, 20)
 	pause_btn.visible = false
-	pause_btn.pressed.connect(func() -> void:
-		paused = not paused
-		pause_btn.text = ">" if paused else "II")
+	pause_btn.pressed.connect(_on_pause_pressed)
 	layer.add_child(pause_btn)
-	# Tela de fim de jogo
-	gameover = CenterContainer.new()
-	gameover.set_anchors_preset(Control.PRESET_FULL_RECT)
-	gameover.visible = false
-	layer.add_child(gameover)
-	var gpanel := _panel(gameover)
-	var gvbox := VBoxContainer.new()
-	gvbox.add_theme_constant_override("separation", 18)
-	gpanel.add_child(gvbox)
-	_label(gvbox, "Fim de jogo!", 64, Color(1.0, 0.75, 0.45))
-	gameover_label = _label(gvbox, "", 38)
-	var again := Button.new()
-	again.text = "JOGAR DE NOVO"
-	again.custom_minimum_size = Vector2(380, 88)
-	again.add_theme_font_size_override("font_size", 42)
-	again.add_theme_stylebox_override("normal", play_style)
-	again.add_theme_stylebox_override("hover", play_style)
-	again.add_theme_stylebox_override("pressed", play_style)
-	again.pressed.connect(_start_run)
-	gvbox.add_child(again)
-	var revive := Button.new()
-	revive.text = "REVIVER (1x)"
-	revive.custom_minimum_size = Vector2(380, 80)
-	revive.add_theme_font_size_override("font_size", 38)
-	revive.pressed.connect(func() -> void:
-		if revived:
-			return
-		revived = true
-		alive = true
-		invuln_t = 2.5
-		speed = 15.0
-		gameover.visible = false
-		pause_btn.visible = true
-		chaser_t = 3.0
-		chaser.visible = true
-		if not music_player.playing:
-			music_player.play())
-	gvbox.add_child(revive)
-	var back := Button.new()
-	back.text = "Personagens"
-	back.custom_minimum_size = Vector2(380, 72)
-	back.add_theme_font_size_override("font_size", 36)
-	back.pressed.connect(func() -> void:
-		gameover.visible = false
-		menu.visible = true
-		started = false)
-	gvbox.add_child(back)
+	_build_gameover(layer)
+	_build_pause_overlay(layer)
+	layer.move_child(pause_btn, -1)
 	_update_hud()
+	# _apply_character() roda logo depois de _build_ui() no _ready e mexe no
+	# modulate dos botoes; este refresh adiado reaplica o visual dos cartoes.
+	call_deferred("_update_menu_info")
 
 func _update_menu_info() -> void:
-	if menu_info:
-		menu_info.text = "Deslize: pista, pulo e deslize\nRecorde: %dm   Moedas guardadas: %d\nMissao: corra %dm e pegue 50 moedas\nPersonagem bloqueado: toque para comprar" % [best, bank, best + 200]
+	if not menu_info:
+		return
+	menu_info.text = "Como jogar: deslize para trocar de pista, para cima para pular e para baixo para deslizar.\nPersonagem bloqueado: toque no cartão ou compre na Loja com as moedas guardadas."
+	if ui_best_label:
+		ui_best_label.text = "Recorde: %s m" % _ui_num(best)
+	if ui_bank_label:
+		ui_bank_label.text = _ui_num(bank)
+	var unlocked_count := 0
+	for u in unlocked:
+		if u:
+			unlocked_count += 1
+	var missions := [
+		["Corra %s m numa corrida" % _ui_num(best + 200), float(best) / float(best + 200)],
+		["Guarde 500 moedas no banco (%s/500)" % _ui_num(mini(bank, 500)), clampf(float(bank) / 500.0, 0.0, 1.0)],
+		["Desbloqueie os personagens (%d/%d)" % [unlocked_count, CHARACTERS.size()], float(unlocked_count) / float(CHARACTERS.size())],
+	]
+	for i in range(mini(missions.size(), ui_mission_labels.size())):
+		(ui_mission_labels[i] as Label).text = missions[i][0]
+		(ui_mission_bars[i] as ProgressBar).value = missions[i][1]
+	_refresh_char_cards()
 
 func _update_hud() -> void:
-	var extra := ""
-	if shield: extra += "  ESCUDO"
-	if magnet_t > 0.0: extra += "  IMA %ds" % int(magnet_t)
-	if sneakers_t > 0.0: extra += "  TENIS %ds" % int(sneakers_t)
-	if multi_t > 0.0: extra += "  x2 %ds" % int(multi_t)
-	hud.text = "Moedas: %d   %dm   %d pts%s" % [coins, int(distance), int(score), extra]
+	if not hud:
+		return
+	if distance < 1.0:
+		ui_best_before_run = best
+		ui_record_shown = false
+		if ui_record_pill:
+			ui_record_pill.visible = false
+	ui_coin_label.text = _ui_num(coins)
+	ui_dist_label.text = "%s m" % _ui_num(int(distance))
+	hud.text = "%s pts" % _ui_num(int(score))
+	if coins > ui_last_coins and started and ui_coin_pill:
+		if ui_coin_tween and ui_coin_tween.is_valid():
+			ui_coin_tween.kill()
+		ui_coin_pill.pivot_offset = ui_coin_pill.size * 0.5
+		ui_coin_pill.scale = Vector2.ONE * 1.16
+		ui_coin_tween = create_tween()
+		ui_coin_tween.tween_property(ui_coin_pill, "scale", Vector2.ONE, 0.18).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	ui_last_coins = coins
+	_ui_update_chip("magnet", magnet_t, 9.0)
+	_ui_update_chip("shield", 1.0 if shield else 0.0, 1.0, "Escudo ativo")
+	_ui_update_chip("sneakers", sneakers_t, 9.0)
+	_ui_update_chip("multi", multi_t, 12.0)
+	if ui_hint_pill:
+		ui_hint_pill.visible = started and alive and distance < 70.0
+		if ui_hint_pill.visible:
+			ui_hint_pill.modulate = Color(1, 1, 1, clampf(1.0 - (distance - 40.0) / 30.0, 0.0, 1.0))
+	if started and alive and not ui_record_shown and ui_best_before_run > 0 and int(distance) > ui_best_before_run:
+		ui_record_shown = true
+		ui_record_pill.visible = true
+		ui_record_pill.modulate = Color.WHITE
+		ui_record_pill.pivot_offset = ui_record_pill.size * 0.5
+		ui_record_pill.scale = Vector2.ONE * 0.7
+		if ui_record_tween and ui_record_tween.is_valid():
+			ui_record_tween.kill()
+		ui_record_tween = create_tween()
+		ui_record_tween.tween_property(ui_record_pill, "scale", Vector2.ONE, 0.35).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+		ui_record_tween.tween_interval(2.0)
+		ui_record_tween.tween_property(ui_record_pill, "modulate:a", 0.0, 0.4)
+		ui_record_tween.tween_callback(func() -> void: ui_record_pill.visible = false)
 	hud.visible = started
+	if ui_hud_root:
+		ui_hud_root.visible = started
 
 # ---------- jogo ----------
 func _start_run() -> void:
+	_fx_reset_all()
+	_prog_on_start_run()
+	_pattern_queue.clear()
+	_pattern_bag.clear()
+	_blinkers.clear()
+	_plan_free = 1
+	_patterns_since_bus = 99
+	_patterns_since_breather = 0
+	_rows_since_power = 99
+	_tutorial_done = false
+	anim_land = 0.0
+	anim_was_air = false
+	anim_prev_vy = 0.0
+	anim_slide_blend = 0.0
+	anim_air_blend = 0.0
 	for item in items:
 		item.node.queue_free()
 	items.clear()
@@ -728,6 +1418,8 @@ func _hit() -> void:
 		shake = 0.35
 		sfx.power.play()
 		Input.vibrate_handheld(80)
+		_fx_fire(burst_pool, burst_i, player.position + Vector3(0, 1, 0), FX_POWER_COLORS["shield"]); burst_i += 1
+		_fx_flash(FX_POWER_COLORS["shield"], 0.16)
 		return
 	if stumble_cd <= 0.0:
 		stumble_cd = 6.0
@@ -736,127 +1428,209 @@ func _hit() -> void:
 		speed = maxf(speed * 0.55, 13.0)
 		sfx.crash.play()
 		Input.vibrate_handheld(120)
+		_fx_hitstop()
+		_fx_flash(Color(0.95, 0.25, 0.3), 0.18)
 		return
 	_die()
 
 func _die() -> void:
+	_fx_time_reset()
 	alive = false
 	shake = 0.8
+	_fx_flash(Color(0.95, 0.25, 0.3), 0.22)
 	sfx.crash.play()
 	Input.vibrate_handheld(250)
-	bank += coins
-	_save()
-	if int(distance) > best:
-		best = int(distance)
-		_save()
-	gameover_label.text = "%s correu %dm\nMoedas: %d    Recorde: %dm" % [
-		CHARACTERS[character].name, int(distance), coins, best]
+	var prog_summary := _prog_on_die()
+	gameover_label.text = "%s correu %dm\nMoedas: %d    Recorde: %dm\n%s" % [
+		CHARACTERS[character].name, int(distance), coins, best, prog_summary]
 	gameover.visible = true
 	pause_btn.visible = false
 	chaser.visible = false
 
 func _spawn_row() -> void:
-	var free_lane := rng.randi() % 3
+	_rows_since_power += 1
+	if _pattern_queue.is_empty():
+		_queue_pattern()
+	var row: Dictionary = _pattern_queue.pop_front()
+	if _pattern_queue.is_empty():
+		_queue_pattern() # planeja a proxima p/ calcular a transicao justa
+	var cells: Array = row.cells
+	var has_bus := false
 	for l in range(3):
-		var roll := rng.randf()
-		if l != free_lane and roll < 0.74:
-			var kind := "barrier" if rng.randf() < 0.42 else ("block" if rng.randf() < 0.55 else "car")
-			var node := Node3D.new()
-			node.position = Vector3(LANES[l], 0, -72)
-			add_child(node)
-			if kind == "barrier":
-				for cx in [-1.15, 1.15]:
-					var cone := MeshInstance3D.new()
-					var cm := CylinderMesh.new()
-					cm.top_radius = 0.05
-					cm.bottom_radius = 0.3
-					cm.height = 0.75
-					cone.mesh = cm
-					cone.material_override = _mat(Color(0.98, 0.45, 0.12))
-					cone.position = Vector3(cx, 0.38, 0.55)
-					cone.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
-					node.add_child(cone)
-					_box(node, Vector3(0.42, 0.14, 0.42), Vector3(cx, 0.42, 0.55), Color.WHITE)
-				_box(node, Vector3(1.8, 0.8, 0.32), Vector3(0, 0.55, 0), Color(0.98, 0.52, 0.14))
-				for i in range(4):
-					_box(node, Vector3(0.3, 0.82, 0.34), Vector3(-0.66 + i * 0.44, 0.55, 0), Color.WHITE)
-				for side in [-1, 1]:
-					_box(node, Vector3(0.16, 0.55, 0.16), Vector3(side * 0.75, 0.27, 0), Color(0.3, 0.3, 0.35))
-			elif kind == "car":
-				var car_colors := [Color(0.15, 0.55, 0.95), Color(0.95, 0.35, 0.4), Color(0.2, 0.8, 0.55), Color(0.98, 0.7, 0.15), Color(0.7, 0.45, 0.95)]
-				var cc: Color = car_colors[rng.randi() % car_colors.size()]
-				_sphere(node, 1.0, Vector3(0, 0.72, -2.2), cc, Vector3(0.98, 0.62, 2.6))
-				_sphere(node, 0.85, Vector3(0, 1.32, -2.5), Color(0.55, 0.8, 0.98), Vector3(0.95, 0.72, 1.55))
-				_sphere(node, 0.8, Vector3(0, 1.42, -2.55), cc, Vector3(1.0, 0.55, 1.5))
-				for side in [-1, 1]:
-					_sphere(node, 0.2, Vector3(side * 0.62, 0.78, 0.32), Color(1, 0.95, 0.6)).material_override = _mat(Color(1, 0.95, 0.6), 1.5)
-					for wz in [0.05, -4.3]:
-						var wheel := MeshInstance3D.new()
-						var cyl := CylinderMesh.new()
-						cyl.top_radius = 0.42
-						cyl.bottom_radius = 0.42
-						cyl.height = 0.28
-						wheel.mesh = cyl
-						wheel.material_override = _mat(Color(0.12, 0.12, 0.16))
-						wheel.position = Vector3(side * 0.88, 0.42, wz)
-						wheel.rotation_degrees = Vector3(0, 0, 90)
-						wheel.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
-						node.add_child(wheel)
-						_sphere(node, 0.18, Vector3(side * 1.03, 0.42, wz), Color(0.9, 0.92, 0.96), Vector3(0.35, 1, 1))
-				items.append({node = node, kind = kind, lane = l, passed = false})
-				continue
-			else:
-				_box(node, Vector3(1.85, 2.15, 0.85), Vector3(0, 1.08, 0), Color(0.48, 0.3, 0.78))
-				_box(node, Vector3(1.9, 0.34, 0.9), Vector3(0, 1.95, 0), Color(0.98, 0.85, 0.25), 0.35)
-				_box(node, Vector3(1.2, 0.9, 0.06), Vector3(0, 1.05, 0.46), Color(0.35, 0.2, 0.6))
-			items.append({node = node, kind = kind, lane = l, passed = false})
-		elif l == free_lane and rng.randf() < 0.16:
-			var kinds := ["magnet", "shield", "sneakers", "multi"]
-			var pk: String = kinds[rng.randi() % kinds.size()]
-			var pnode := Node3D.new()
-			pnode.position = Vector3(LANES[l], 1.15, -72)
-			add_child(pnode)
-			var pcolors := {"magnet": Color(0.95, 0.25, 0.35), "shield": Color(0.25, 0.75, 0.98), "sneakers": Color(0.35, 0.9, 0.45), "multi": Color(0.98, 0.8, 0.2)}
-			_sphere(pnode, 0.52, Vector3.ZERO, pcolors[pk]).material_override = _mat(pcolors[pk], 0.9)
-			_sphere(pnode, 0.3, Vector3(0, 0, 0.38), Color.WHITE).material_override = _mat(Color.WHITE, 0.7)
-			items.append({node = pnode, kind = pk, lane = l, passed = false})
-		elif roll < 0.68:
-			var arc := rng.randf() < 0.35
-			var zig := rng.randf() < 0.3
-			for i in range(7 if zig else 5):
-				var node := Node3D.new()
-				var y := 0.95 + (sin(float(i) / 4.0 * PI) * 1.15 if arc else 0.0)
-				var xoff := (0.55 if i % 2 == 0 else -0.55) if zig else 0.0
-				node.position = Vector3(LANES[l] + xoff, y, -72 - i * 2.0)
-				add_child(node)
-				var coin := MeshInstance3D.new()
-				var cyl := CylinderMesh.new()
-				cyl.top_radius = 0.38
-				cyl.bottom_radius = 0.38
-				cyl.height = 0.1
-				coin.mesh = cyl
-				coin.material_override = _mat(Color(1.0, 0.84, 0.2), 0.55)
-				coin.rotation_degrees = Vector3(90, 0, 0)
-				node.add_child(coin)
-				_sphere(node, 0.16, Vector3(0, 0, 0.06), Color(1.0, 0.95, 0.55)).material_override = _mat(Color(1.0, 0.95, 0.55), 0.8)
-				items.append({node = node, kind = "coin", lane = l, passed = false})
+		var visual: String = cells[l]
+		if visual == "":
+			continue
+		var node := _make_obstacle(visual)
+		node.position = Vector3(LANES[l], 0, -72)
+		add_child(node)
+		items.append({node = node, kind = _collision_kind(visual), lane = l, passed = false})
+		if visual == "bus":
+			has_bus = true
+	var free_lane: int = row.free
+	if bool(row.power) and cells[free_lane] == "":
+		_spawn_power(free_lane)
+		_spawn_coins(row)
+	elif row.coin_mode == "line" and _rows_since_power > 16 and rng.randf() < 0.22 and cells[free_lane] == "":
+		_spawn_power(free_lane)
+	elif row.coin_mode != "":
+		_spawn_coins(row)
+	# espaçamento ate a proxima fileira: metros base OU tempo de reacao
+	var nxt: Dictionary = _pattern_queue[0]
+	var react := maxf(float(row.react), _transition_react(row, nxt))
+	var base_gap := float(row.gap) * (1.0 - _tier() * 0.05)
+	_next_spawn_gap = maxf(base_gap, speed * react)
+	if has_bus:
+		_next_spawn_gap = maxf(_next_spawn_gap, 11.5 + speed * 0.7)
+	_next_spawn_gap = minf(_next_spawn_gap, 40.0)
 
 func _animate_player(delta: float) -> void:
+	anim_t += delta
 	if alive:
 		run_time += delta * (7.0 + speed * 0.28)
-	var swing := sin(run_time) * (0.95 if player.position.y == 0.0 else 0.35)
-	body_parts["leg-1"].rotation.x = swing
-	body_parts["leg1"].rotation.x = -swing
-	body_parts["arm-1"].rotation.x = -swing * 0.85
-	body_parts["arm1"].rotation.x = swing * 0.85
-	if alive and player.position.y == 0.0 and sliding <= 0.0:
-		player.position.y = absf(sin(run_time)) * 0.07
-	player.rotation.z = clampf((LANES[lane] - player.position.x) * -0.14, -0.3, 0.3)
-	player.rotation.x = 0.55 if sliding > 0.0 else (0.12 if alive else 0.0)
-	if body_parts.has("scarf"):
-		body_parts.scarf.rotation.x = sin(run_time * 1.4) * 0.35 - 0.15
+	var p := run_time
+	var grounded := player.position.y <= 0.04 and velocity_y <= 0.1
+	var airborne := not grounded
+	if anim_was_air and grounded and anim_prev_vy < -3.0:
+		anim_land = 1.0
+	anim_was_air = airborne
+	anim_prev_vy = velocity_y
+	anim_land = maxf(anim_land - delta * 4.5, 0.0)
+	var k := minf(delta * 10.0, 1.0)
+	anim_run_blend = lerpf(anim_run_blend, 1.0 if alive else 0.0, k)
+	anim_air_blend = lerpf(anim_air_blend, 1.0 if airborne else 0.0, minf(delta * 14.0, 1.0))
+	anim_slide_blend = lerpf(anim_slide_blend, 1.0 if sliding > 0.0 else 0.0, minf(delta * 16.0, 1.0))
+	# Atraso dos tecidos/cabelo: sobe no pulo = arrasta para baixo, cai = voa para cima.
+	var lag_target := clampf(velocity_y * 0.035, -0.5, 0.5) + anim_slide_blend * 0.35
+	anim_lag = lerpf(anim_lag, lag_target, minf(delta * 7.0, 1.0))
+	var rb := anim_run_blend
+	var ab := anim_air_blend
+	var sb := anim_slide_blend
+	var fall_b := clampf(-velocity_y / 14.0, 0.0, 1.0)
+	var speed_b := clampf((speed - 15.0) / 21.0, 0.0, 1.0)
+	var land_b := anim_land * anim_land
+
+	# ---- membros: idle -> corrida -> ar -> deslize ----
+	for side in [-1, 1]:
+		var ph := p + (0.0 if side < 0 else PI)
+		var s := sin(ph)
+		# Perna
+		var thigh := lerpf(0.06 * side, s * (0.92 + speed_b * 0.15), rb)
+		var knee := lerpf(-0.1, -(0.22 + 1.05 * pow(maxf(0.0, cos(ph)), 1.6)
+			+ 0.3 * pow(maxf(0.0, s), 3.0)), rb)
+		var shoe_r := lerpf(0.0, -thigh * 0.55 - knee * 0.35
+			+ 0.3 * pow(maxf(0.0, -s), 2.0), rb)
+		var air_thigh := lerpf(0.85 if side < 0 else -0.55, 0.38 if side < 0 else -0.05, fall_b)
+		var air_knee := lerpf(-1.15 if side < 0 else -0.35, -0.55, fall_b)
+		thigh = lerpf(thigh, air_thigh, ab)
+		knee = lerpf(knee, air_knee, ab)
+		shoe_r = lerpf(shoe_r, 0.25, ab)
+		thigh = lerpf(thigh, 1.25 if side < 0 else 1.02, sb)
+		knee = lerpf(knee, -0.16 if side < 0 else -0.55, sb)
+		shoe_r = lerpf(shoe_r, 0.5, sb)
+		knee -= land_b * 0.85
+		thigh += land_b * 0.35
+		var leg := _bp("leg%d" % side)
+		leg.rotation = Vector3(thigh, 0.0, side * lerpf(0.03, 0.16, sb))
+		_bp("knee%d" % side).rotation.x = knee
+		_bp("shoe%d" % side).rotation.x = shoe_r
+		# Braco em oposicao a perna do mesmo lado, cotovelo com atraso
+		var arm_r := lerpf(sin(anim_t * 1.6 + side) * 0.07, -s * 0.78 - 0.08, rb)
+		var elbow := lerpf(0.28, 0.88 - 0.34 * sin(ph - 0.5), rb)
+		arm_r = lerpf(arm_r, 2.35 + sin(anim_t * 9.0 + side * 2.0) * 0.18 * fall_b, ab)
+		elbow = lerpf(elbow, 0.4, ab)
+		arm_r = lerpf(arm_r, -0.95 if side < 0 else -0.7, sb)
+		elbow = lerpf(elbow, 0.3, sb)
+		arm_r -= land_b * 0.5
+		elbow += land_b * 0.4
+		var arm := _bp("arm%d" % side)
+		arm.rotation = Vector3(arm_r, 0.0,
+			side * lerpf(lerpf(0.16, 0.13, rb), 0.55, ab) + side * sb * 0.25)
+		_bp("elbow%d" % side).rotation.x = elbow
+		# Orelha, mecha lateral e cordao do capuz (movimento secundario)
+		var ear := _bp("ear%d" % side)
+		ear.rotation = Vector3(-0.06 + sin(p * 2.0 + side) * 0.07 * rb + anim_lag * 0.45,
+			0.0, -side * 0.22 + sin(p + side * 1.7) * 0.05 * rb)
+		var lock := _bp("lock%d" % side)
+		lock.rotation = Vector3(-0.12 * rb + sin(p * 1.3 + side * 2.1) * 0.12 * rb + anim_lag * 0.55,
+			0.0, side * (0.06 + absf(sin(p)) * 0.08 * rb))
+		_bp("string%d" % side).rotation.x = lerpf(0.05,
+			-0.32 + sin(p - 0.8 + side) * 0.3, rb) + anim_lag * 0.7
+
+	# ---- tronco, quadril, cabeca ----
+	var hips := _bp("hips")
+	hips.rotation = Vector3(lerpf(0.0, -0.06, rb) + sb * 0.25,
+		-sin(p) * 0.1 * rb, sin(p) * 0.04 * rb)
+	var spine := _bp("spine")
+	spine.rotation = Vector3(
+		lerpf(sin(anim_t * 1.8) * 0.03, -0.16 - speed_b * 0.1, rb)
+			+ ab * lerpf(-0.08, 0.14, fall_b) + sb * 0.3 + land_b * 0.3,
+		sin(p) * 0.14 * rb, sin(p) * 0.05 * rb)
+	var breath := 1.0 + sin(anim_t * 1.8) * 0.018 * (1.0 - rb)
+	spine.scale = Vector3(breath, 1.0, breath)
+	var lane_dx: float = LANES[lane] - player.position.x
+	anim_yaw = lerpf(anim_yaw, clampf(lane_dx * 0.16, -0.4, 0.4), minf(delta * 10.0, 1.0))
+	var head := _bp("head")
+	head.rotation = Vector3(
+		lerpf(sin(anim_t * 0.9) * 0.05, 0.12, rb) - ab * 0.1 - sb * 0.38 - land_b * 0.2,
+		-sin(p) * 0.08 * rb - anim_yaw * 0.7 + sin(anim_t * 0.6) * 0.14 * (1.0 - rb),
+		sin(p) * 0.04 * rb)
+	# Piscar
+	var blink := 0.12 if fmod(anim_t, 3.7) < 0.09 else 1.0
+	for side in [-1, 1]:
+		_bp("eye%d" % side).scale.y = blink
+
+	# ---- rig: bob, squash & stretch, deslize, giro de pista ----
+	var rig := _bp("rig")
+	var bob := absf(sin(p)) * 0.075 * rb * (1.0 - ab) * (1.0 - sb)
+	bob += sin(anim_t * 1.8) * 0.02 * (1.0 - rb)
+	rig.position.y = bob - sb * 0.3 - land_b * 0.14
+	var stretch := clampf(absf(velocity_y) * 0.006, 0.0, 0.09) * ab
+	var sy := 1.0 + stretch - land_b * 0.2 - sb * 0.1
+	var sxz := 1.0 - stretch * 0.6 + land_b * 0.14 + sb * 0.05
+	rig.scale = Vector3(sxz, sy, sxz)
+	rig.rotation = Vector3(sb * 0.48, -anim_yaw, 0.0)
+	player.rotation.x = 0.0
+	player.rotation.z = clampf(lane_dx * -0.14, -0.3, 0.3)
+
+	# ---- cachecol, cauda, cabelo traseiro, mochila, chaveiro ----
+	var wind := rb * (0.22 + speed_b * 0.2)
+	var scarf := _bp("scarf")
+	scarf.rotation = Vector3(lerpf(0.5, -0.1 - wind, rb) + sin(p * 1.4) * 0.2 * rb + anim_lag * 0.85,
+		sin(p * 0.9) * 0.14 * rb, 0.0)
+	_bp("scarf2").rotation = Vector3((1.0 - rb) * 0.3 + sin(p * 1.4 - 0.9) * 0.3 * rb + anim_lag * 0.6,
+		sin(p * 0.9 - 0.7) * 0.2 * rb, 0.0)
+	_bp("scarf3").rotation = Vector3((1.0 - rb) * 0.25 + sin(p * 1.4 - 1.8) * 0.38 * rb + anim_lag * 0.45,
+		sin(p * 0.9 - 1.4) * 0.26 * rb, 0.0)
+	_bp("scarf_b").rotation = Vector3(lerpf(0.55, -0.06 - wind * 0.8, rb) + sin(p * 1.4 + 1.2) * 0.24 * rb + anim_lag * 0.8,
+		sin(p * 0.9 + 1.0) * 0.18 * rb, 0.0)
+	var tail_curve := [0.3, 0.02, -0.4]
+	for i in range(3):
+		var seg := _bp("tail%d" % (i + 1))
+		seg.rotation = Vector3(tail_curve[i] - wind * 0.5 + sin(p * 1.2 - i * 0.8) * 0.12 * rb + anim_lag * 0.4,
+			sin(p - i * 0.85) * (0.16 + i * 0.07) * rb + sin(anim_t * 1.4 - i) * 0.1 * (1.0 - rb), 0.0)
+	var hair_back: Array = body_parts["hair_back"]
+	for i in range(hair_back.size()):
+		(hair_back[i] as Node3D).rotation.x = -0.08 - wind * 0.6 \
+			+ sin(p * 1.3 + i * 0.9) * 0.1 * rb + anim_lag * 0.5
+	var pack := _bp("backpack_group")
+	pack.position.y = 0.18 + sin(p * 2.0 - 0.9) * 0.03 * rb - land_b * 0.05
+	pack.rotation.x = sin(p - 0.9) * 0.06 * rb + anim_lag * 0.25
+	_bp("charm").rotation = Vector3(sin(p * 1.6 - 1.4) * 0.45 * rb + anim_lag * 0.8,
+		0.0, sin(p * 1.3 - 1.0) * 0.35 * rb)
 
 func _process(delta: float) -> void:
+	var real_delta := delta / maxf(Engine.time_scale, 0.001)
+	slowmo_cd = maxf(slowmo_cd - real_delta, 0.0)
+	if paused or not alive:
+		if Engine.time_scale != 1.0:
+			_fx_time_reset()
+	elif Engine.time_scale < 1.0:
+		if slowmo_t > 0.0:
+			slowmo_t -= real_delta
+		else:
+			Engine.time_scale = move_toward(Engine.time_scale, 1.0, real_delta * 3.0)
+			if Engine.time_scale > 0.995:
+				_fx_time_reset()
 	if paused:
 		return
 	# Cenario sempre se movendo no menu (vitrine) e no jogo
@@ -869,6 +1643,23 @@ func _process(delta: float) -> void:
 		s.position.z += world_speed * delta
 		if s.position.z > 16.0:
 			s.position.z -= 156.0
+	sky_t += delta
+	for c in clouds:
+		c.position.x += delta * 0.55
+		if c.position.x > 70.0:
+			c.position.x = -70.0
+	for b in birds:
+		var bird: Node3D = b.node
+		bird.position.x += delta * b.speed
+		bird.position.y += sin(sky_t * 2.0 + b.phase) * delta * 0.35
+		var flap := sin(sky_t * 9.0 + b.phase) * 0.65
+		b.wl.rotation.z = flap
+		b.wr.rotation.z = -flap
+		if bird.position.x > 44.0:
+			bird.position.x = -44.0
+	if wheel:
+		wheel.rotation.z += delta * 0.05
+	_fx_update(real_delta)
 	if not alive:
 		_animate_player(delta)
 		return
@@ -878,12 +1669,13 @@ func _process(delta: float) -> void:
 	magnet_t = maxf(magnet_t - delta, 0.0)
 	sneakers_t = maxf(sneakers_t - delta, 0.0)
 	multi_t = maxf(multi_t - delta, 0.0)
+	_prog_tick(delta)
 	stumble_cd = maxf(stumble_cd - delta, 0.0)
 	invuln_t = maxf(invuln_t - delta, 0.0)
 	buffer_t = maxf(buffer_t - delta, 0.0)
 	if buffer_t <= 0.0:
 		input_buffer = ""
-	cam.fov = lerpf(cam.fov, 66.0 + (speed - 15.0) * 0.55, minf(delta * 2.0, 1.0))
+	cam.fov = lerpf(cam.fov, 66.0 + (speed - 15.0) * 0.55 + fov_kick, minf(delta * 2.0, 1.0))
 	if shake > 0.0:
 		shake = maxf(shake - delta * 1.8, 0.0)
 		cam.position.y = 4.7 + rng.randf_range(-shake, shake) * 0.35
@@ -901,33 +1693,34 @@ func _process(delta: float) -> void:
 	var new_scenario := int(distance / 600.0) % 3
 	if new_scenario != scenario:
 		scenario = new_scenario
-		match scenario:
-			0:
-				sky_mat_ref.sky_top_color = Color(0.25, 0.55, 0.95)
-				env_ref.fog_light_color = Color(0.78, 0.88, 1.0)
-			1:
-				sky_mat_ref.sky_top_color = Color(0.95, 0.5, 0.35)
-				env_ref.fog_light_color = Color(1.0, 0.72, 0.55)
-			2:
-				sky_mat_ref.sky_top_color = Color(0.1, 0.12, 0.38)
-				env_ref.fog_light_color = Color(0.35, 0.3, 0.62)
+		_apply_scenario(scenario)
+		if sun_disc: sun_disc.visible = scenario != 2
+		if sun_halo: sun_halo.visible = scenario != 2
 	player.position.x = lerpf(player.position.x, LANES[lane], minf(delta * 17.0, 1.0))
 	if player.position.y > 0.0 or velocity_y > 0.0:
 		velocity_y -= GRAVITY * (0.72 if velocity_y > 0.0 else 1.45) * delta
+		var fall := velocity_y
 		player.position.y = maxf(player.position.y + velocity_y * delta, 0.0)
 		if player.position.y == 0.0:
+			if fall < -6.0:
+				_fx_dust(player.position + Vector3(0, 0.1, 0.35), clampf(-fall / 14.0, 0.5, 1.0))
+				land_squash = 0.16
+				if fall < -14.0:
+					shake = maxf(shake, 0.12)
 			velocity_y = 0.0
 	if sliding > 0.0:
 		sliding -= delta
-		player.scale.y = lerpf(player.scale.y, 0.52, minf(delta * 16.0, 1.0))
-	else:
-		player.scale.y = lerpf(player.scale.y, 1.0, minf(delta * 16.0, 1.0))
+	var target_y := 1.0 - land_squash
+	player.scale.y = lerpf(player.scale.y, target_y, minf(delta * 16.0, 1.0))
+	player.scale.x = 1.0 + land_squash * 0.6
+	player.scale.z = 1.0 + land_squash * 0.6
 	_animate_player(delta)
 	cam.position.x = lerpf(cam.position.x, player.position.x * 0.5, minf(delta * 8.0, 1.0))
+	_update_blinkers(delta)
 	spawn_timer -= delta
 	if spawn_timer <= 0.0:
 		_spawn_row()
-		spawn_timer = rng.randf_range(17.0, 25.0) / speed
+		spawn_timer = _next_spawn_gap / speed
 	var to_remove: Array = []
 	for item in items:
 		item.node.position.z += speed * delta
@@ -937,7 +1730,7 @@ func _process(delta: float) -> void:
 		if item.kind == "coin":
 			item.node.rotation.y += delta * 4.5
 		var z: float = item.node.position.z
-		if item.kind == "car" and item.lane == lane and z > -0.7 and z < 5.2:
+		if item.lane == lane and ((item.kind == "car" and z > -0.7 and z < 5.2) or (item.kind == "bus" and z > -0.7 and z < 10.0)):
 			_hit()
 			return
 		if not item.passed and z > -0.7 and z < 0.7 and item.lane == lane:
@@ -945,9 +1738,11 @@ func _process(delta: float) -> void:
 				if absf(item.node.position.y - (player.position.y + 1.0)) < 1.25:
 					item.passed = true
 					coins += 1
+					_prog_event("moedas")
 					score += 10.0
 					sfx.coin.pitch_scale = 1.0 + minf(coins % 12, 11) * 0.04
 					sfx.coin.play()
+					_fx_spark(item.node.global_position)
 					to_remove.append(item)
 			elif item.kind == "barrier":
 				if player.position.y < 0.8:
@@ -959,25 +1754,33 @@ func _process(delta: float) -> void:
 				to_remove.append(item)
 				sfx.power.play()
 				Input.vibrate_handheld(50)
+				_fx_power(item.node.global_position, item.kind)
+				_prog_event("poderes")
 				match item.kind:
-					"magnet": magnet_t = 9.0
+					"magnet": magnet_t = _prog_power_duration("magnet")
 					"shield": shield = true
-					"sneakers": sneakers_t = 9.0
-					"multi": multi_t = 12.0
+					"sneakers": sneakers_t = _prog_power_duration("sneakers")
+					"multi": multi_t = _prog_power_duration("multi")
 			elif item.kind == "block":
 				if sliding <= 0.0:
 					_hit()
 					return
 				item.passed = true
-		if not item.passed and z > 0.8 and item.kind in ["barrier", "block", "car"] and absf(LANES[item.lane] - player.position.x) < 2.6:
+		if not item.passed and z > 0.8 and item.kind in ["barrier", "block", "car", "bus"] and absf(LANES[item.lane] - player.position.x) < 2.6:
 			item.passed = true
 			score += 25.0
+			_prog_event("near_miss")
+			if item.lane != lane:
+				_fx_near_miss()
 		if z > 30.0:
 			to_remove.append(item)
 	for item in to_remove:
 		item.node.queue_free()
 		items.erase(item)
-	_update_hud()
+	hud_t -= delta
+	if hud_t <= 0.0:
+		hud_t = 0.1
+		_update_hud()
 
 func _move(dir: int) -> void:
 	if alive:
@@ -989,13 +1792,17 @@ func _jump() -> void:
 		velocity_y = JUMP_VELOCITY * (1.32 if sneakers_t > 0.0 else 1.0)
 		player.position.y = 0.02
 		sfx.jump.play()
+		_fx_dust(player.position + Vector3(0, 0.1, 0.35), 0.6)
+		_fx_ghost()
 
 func _slide() -> void:
 	if alive:
 		if player.position.y > 0.1:
 			velocity_y = -24.0
 		sliding = 0.7
+		sfx.slide.pitch_scale = 1.0
 		sfx.slide.play()
+		_fx_dust(player.position + Vector3(0, 0.1, 0.4), 0.9)
 
 func _handle_swipe(swipe: Vector2) -> void:
 	if not alive:
@@ -1049,3 +1856,2597 @@ func _unhandled_input(event: InputEvent) -> void:
 			_handle_swipe(mdrag)
 			touch_start = event.position
 			swipe_done = true
+
+func _outline_pass(amount: float) -> StandardMaterial3D:
+	var outline := StandardMaterial3D.new()
+	outline.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	outline.albedo_color = Color(0.07, 0.06, 0.16)
+	outline.cull_mode = BaseMaterial3D.CULL_FRONT
+	outline.grow = true # 4.x: "grow", NAO "grow_enabled" (Godot 3, falha silenciosa)
+	outline.grow_amount = amount
+	return outline
+
+func _fx_mat(color: Color) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.albedo_color = color
+	if color.a < 1.0:
+		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	return m
+
+func _build_vignette() -> void:
+	var layer := CanvasLayer.new()
+	layer.layer = 1
+	add_child(layer)
+	var rect := ColorRect.new()
+	rect.set_anchors_preset(Control.PRESET_FULL_RECT)
+	rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var sh := Shader.new()
+	sh.code = """
+shader_type canvas_item;
+uniform sampler2D screen_tex : hint_screen_texture, repeat_disable, filter_linear;
+uniform float vignette_strength : hint_range(0.0, 1.0) = 0.30;
+uniform float vignette_radius : hint_range(0.0, 1.5) = 0.80;
+uniform float vignette_softness : hint_range(0.0, 1.5) = 0.55;
+void fragment() {
+	vec3 c = texture(screen_tex, SCREEN_UV).rgb;
+	float d = distance(SCREEN_UV, vec2(0.5, 0.46));
+	float v = smoothstep(vignette_radius, vignette_radius - vignette_softness, d);
+	c *= mix(1.0 - vignette_strength, 1.0, v);
+	float lum = dot(c, vec3(0.299, 0.587, 0.114));
+	c += (1.0 - lum) * vec3(-0.012, 0.004, 0.028) + lum * vec3(0.018, 0.006, -0.014);
+	COLOR = vec4(c, 1.0);
+}
+"""
+	var sm := ShaderMaterial.new()
+	sm.shader = sh
+	rect.material = sm
+	layer.add_child(rect)
+
+func _apply_scenario(idx: int) -> void:
+	var p: Dictionary = SCENARIOS[idx]
+	if _scenario_tween and _scenario_tween.is_valid():
+		_scenario_tween.kill()
+	var tw := create_tween().set_parallel(true)
+	_scenario_tween = tw
+	var dur := 2.5
+	tw.tween_property(sky_mat_ref, "sky_top_color", p.sky_top, dur)
+	tw.tween_property(sky_mat_ref, "sky_horizon_color", p.sky_horizon, dur)
+	tw.tween_property(sky_mat_ref, "ground_horizon_color", p.sky_horizon, dur)
+	tw.tween_property(env_ref, "fog_light_color", p.fog, dur)
+	tw.tween_property(env_ref, "fog_depth_begin", p.fog_begin, dur)
+	tw.tween_property(env_ref, "fog_depth_end", p.fog_end, dur)
+	tw.tween_property(env_ref, "ambient_light_color", p.ambient_color, dur)
+	tw.tween_property(env_ref, "ambient_light_energy", p.ambient_energy, dur)
+	tw.tween_property(env_ref, "adjustment_saturation", p.saturation, dur)
+	tw.tween_property(env_ref, "adjustment_contrast", p.contrast, dur)
+	tw.tween_property(env_ref, "adjustment_brightness", p.brightness, dur)
+	tw.tween_property(env_ref, "glow_hdr_threshold", p.glow_threshold, dur)
+	tw.tween_property(sun_ref, "light_color", p.sun_color, dur)
+	tw.tween_property(sun_ref, "light_energy", p.sun_energy, dur)
+
+func _make_blob_shadow() -> MeshInstance3D:
+	var mesh := PlaneMesh.new()
+	mesh.size = Vector2(1.7, 1.7)
+	var inst := MeshInstance3D.new()
+	inst.mesh = mesh
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.albedo_texture = load("res://assets/blob_shadow.png")
+	m.no_depth_test = false
+	inst.material_override = m
+	inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	inst.position.y = 0.02
+	add_child(inst)
+	return inst
+
+func _mb(a: Array, p: Vector3, s: Vector3, c: Color, rz := 0.0, ry := 0.0, rx := 0.0) -> void:
+	a.append({p = p, s = s, c = c, rz = rz, ry = ry, rx = rx})
+
+func _merged_material(glow: bool) -> StandardMaterial3D:
+	if glow:
+		if _glow_mat == null:
+			_glow_mat = StandardMaterial3D.new()
+			_glow_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+			_glow_mat.vertex_color_use_as_albedo = true
+			_glow_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+		return _glow_mat
+	if _detail_mat == null:
+		_detail_mat = StandardMaterial3D.new()
+		_detail_mat.vertex_color_use_as_albedo = true
+		_detail_mat.roughness = 0.9
+		_detail_mat.diffuse_mode = BaseMaterial3D.DIFFUSE_TOON
+		_detail_mat.specular_mode = BaseMaterial3D.SPECULAR_TOON
+		_detail_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	return _detail_mat
+
+func _merged(parent: Node3D, boxes: Array, glow := false, range_end := 95.0) -> MeshInstance3D:
+	if boxes.is_empty():
+		return null
+	var verts := PackedVector3Array()
+	var normals := PackedVector3Array()
+	var colors := PackedColorArray()
+	var indices := PackedInt32Array()
+	var signs := [Vector3(-1, -1, -1), Vector3(1, -1, -1), Vector3(1, 1, -1), Vector3(-1, 1, -1),
+		Vector3(-1, -1, 1), Vector3(1, -1, 1), Vector3(1, 1, 1), Vector3(-1, 1, 1)]
+	var faces := [[Vector3(1, 0, 0), 1, 5, 6, 2], [Vector3(-1, 0, 0), 4, 0, 3, 7],
+		[Vector3(0, 1, 0), 3, 2, 6, 7], [Vector3(0, -1, 0), 4, 5, 1, 0],
+		[Vector3(0, 0, 1), 5, 4, 7, 6], [Vector3(0, 0, -1), 0, 1, 2, 3]]
+	for b in boxes:
+		var center: Vector3 = b.p
+		var size: Vector3 = b.s
+		var col: Color = b.c
+		var basis := Basis.from_euler(Vector3(b.rx, b.ry, b.rz))
+		var base := verts.size()
+		for face in faces:
+			var n: Vector3 = face[0]
+			for k in range(1, 5):
+				var sg: Vector3 = signs[int(face[k])]
+				verts.append(center + basis * (sg * size * 0.5))
+				normals.append((basis * n).normalized())
+				colors.append(col)
+			indices.append_array(PackedInt32Array([base, base + 1, base + 2, base, base + 2, base + 3]))
+			base += 4
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = verts
+	arrays[Mesh.ARRAY_NORMAL] = normals
+	arrays[Mesh.ARRAY_COLOR] = colors
+	arrays[Mesh.ARRAY_INDEX] = indices
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	var inst := MeshInstance3D.new()
+	inst.mesh = mesh
+	inst.material_override = _merged_material(glow)
+	inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	inst.visibility_range_end = range_end
+	inst.visibility_range_end_margin = 8.0
+	parent.add_child(inst)
+	return inst
+
+func _cylinder(parent: Node3D, r_top: float, r_bot: float, h: float, pos: Vector3,
+		color: Color, rot := Vector3.ZERO, radial := 12, emission := 0.0, shadow := true) -> MeshInstance3D:
+	var mesh := CylinderMesh.new()
+	mesh.top_radius = r_top
+	mesh.bottom_radius = r_bot
+	mesh.height = h
+	mesh.radial_segments = radial
+	mesh.rings = 1
+	var inst := MeshInstance3D.new()
+	inst.mesh = mesh
+	inst.material_override = _mat(color, emission)
+	inst.position = pos
+	inst.rotation = rot
+	inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if shadow \
+		else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	parent.add_child(inst)
+	return inst
+
+func _blob(parent: Node3D, radius: float, pos: Vector3, color: Color,
+		scale_v := Vector3.ONE, emission := 0.0, shadow := true) -> MeshInstance3D:
+	if _blob_mesh == null:
+		_blob_mesh = SphereMesh.new()
+		_blob_mesh.radius = 1.0
+		_blob_mesh.height = 2.0
+		_blob_mesh.radial_segments = 16
+		_blob_mesh.rings = 12
+	var inst := MeshInstance3D.new()
+	inst.mesh = _blob_mesh
+	inst.material_override = _mat(color, emission)
+	inst.position = pos
+	inst.scale = Vector3(radius, radius, radius) * scale_v
+	inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if shadow \
+		else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	parent.add_child(inst)
+	return inst
+
+func _add_window(det: Array, lit: Array, c: Vector3, fx: float) -> void:
+	var frame := Color(0.97, 0.94, 0.88)
+	_mb(det, c + Vector3(fx * 0.05, 0, 0), Vector3(0.1, 1.28, 0.98), frame)
+	var roll := rng.randf()
+	if roll < 0.34:  # acesa
+		var warm := [Color(1.0, 0.82, 0.45), Color(1.0, 0.72, 0.38), Color(0.78, 0.92, 1.0)]
+		_mb(lit, c + Vector3(fx * 0.07, 0, 0), Vector3(0.12, 1.08, 0.8),
+			warm[rng.randi() % warm.size()])
+	elif roll < 0.52:  # cortina
+		var curtains := [Color(0.96, 0.72, 0.8), Color(0.6, 0.85, 0.82), Color(0.98, 0.9, 0.72)]
+		_mb(det, c + Vector3(fx * 0.07, 0, 0), Vector3(0.12, 1.08, 0.8),
+			curtains[rng.randi() % curtains.size()])
+	else:  # vidro escuro com brilho diagonal
+		var glass := [Color(0.16, 0.28, 0.48), Color(0.2, 0.36, 0.55), Color(0.13, 0.22, 0.4)]
+		_mb(det, c + Vector3(fx * 0.07, 0, 0), Vector3(0.12, 1.08, 0.8),
+			glass[rng.randi() % glass.size()])
+		_mb(det, c + Vector3(fx * 0.14, 0.05, 0), Vector3(0.03, 0.95, 0.16),
+			Color(0.75, 0.9, 1.0), 0.0, 0.0, 0.6)
+	_mb(det, c + Vector3(fx * 0.09, 0, 0), Vector3(0.13, 1.08, 0.07), frame)
+	_mb(det, c + Vector3(fx * 0.09, 0, 0), Vector3(0.13, 0.07, 0.8), frame)
+	_mb(det, c + Vector3(fx * 0.1, -0.68, 0), Vector3(0.24, 0.09, 1.08), frame)
+	if rng.randf() < 0.12:  # floreira no peitoril
+		_mb(det, c + Vector3(fx * 0.2, -0.85, 0), Vector3(0.28, 0.2, 0.9), Color(0.72, 0.4, 0.28))
+		var petals := [Color(0.98, 0.45, 0.6), Color(0.98, 0.8, 0.3), Color(0.95, 0.5, 0.85)]
+		for i in range(4):
+			_mb(det, c + Vector3(fx * 0.2, -0.7, -0.33 + i * 0.22), Vector3(0.16, 0.14, 0.16),
+				petals[rng.randi() % petals.size()])
+
+func _add_window_side(det: Array, lit: Array, c: Vector3) -> void:
+	var frame := Color(0.97, 0.94, 0.88)
+	_mb(det, c + Vector3(0, 0, 0.05), Vector3(0.98, 1.28, 0.1), frame)
+	if rng.randf() < 0.34:
+		_mb(lit, c + Vector3(0, 0, 0.07), Vector3(0.8, 1.08, 0.12), Color(1.0, 0.8, 0.45))
+	else:
+		_mb(det, c + Vector3(0, 0, 0.07), Vector3(0.8, 1.08, 0.12), Color(0.18, 0.3, 0.5))
+		_mb(det, c + Vector3(0, 0.05, 0.14), Vector3(0.16, 0.95, 0.03),
+			Color(0.75, 0.9, 1.0), 0.6)
+	_mb(det, c + Vector3(0, 0, 0.09), Vector3(0.07, 1.08, 0.13), frame)
+	_mb(det, c + Vector3(0, -0.68, 0.1), Vector3(1.08, 0.09, 0.24), frame)
+
+func _make_bush(side: int, z: float) -> Node3D:
+	var root := Node3D.new()
+	root.position = Vector3(side * 6.55, 0, z)
+	add_child(root)
+	var det: Array = []
+	_mb(det, Vector3(0, 0.2, 0), Vector3(1.15, 0.4, 2.7), Color(0.68, 0.64, 0.6))
+	_mb(det, Vector3(0, 0.42, 0), Vector3(0.98, 0.07, 2.5), Color(0.36, 0.26, 0.18))
+	var flower_cols := [Color(0.98, 0.5, 0.68), Color(1.0, 0.85, 0.4),
+		Color(0.95, 0.6, 0.9), Color(0.98, 0.98, 0.98)]
+	for i in range(18):
+		_mb(det, Vector3(rng.randf_range(-0.45, 0.45), rng.randf_range(0.85, 1.3),
+			rng.randf_range(-1.25, 1.25)), Vector3(0.14, 0.14, 0.14),
+			flower_cols[rng.randi() % flower_cols.size()])
+	_merged(root, det, false, 85.0)
+	var greens := [Color(0.3, 0.68, 0.38), Color(0.38, 0.76, 0.42), Color(0.26, 0.6, 0.34)]
+	for i in range(4):
+		_blob(root, rng.randf_range(0.55, 0.78), Vector3(rng.randf_range(-0.15, 0.15),
+			0.82, -1.0 + i * 0.66), greens[i % 3], Vector3(1.05, 0.82, 1.05))
+	return root
+
+func _make_vending(side: int, z: float) -> Node3D:
+	var root := Node3D.new()
+	root.position = Vector3(side * 6.05, 0, z)
+	add_child(root)
+	var cols := [Color(0.9, 0.22, 0.28), Color(0.12, 0.5, 0.92),
+		Color(0.15, 0.72, 0.45), Color(0.95, 0.55, 0.12)]
+	var body_col: Color = cols[rng.randi() % cols.size()]
+	_box(root, Vector3(0.85, 2.05, 1.28), Vector3(0, 1.08, 0), body_col)
+	var det: Array = []
+	var lit: Array = []
+	var fx := -float(side)
+	# Vitrine com latinhas coloridas em 3 prateleiras
+	_mb(det, Vector3(fx * 0.44, 1.28, -0.17), Vector3(0.06, 1.3, 0.8), Color(0.14, 0.2, 0.3))
+	var can_cols := [Color(0.95, 0.35, 0.35), Color(0.3, 0.75, 0.98), Color(0.45, 0.9, 0.5),
+		Color(0.98, 0.8, 0.25), Color(0.8, 0.5, 0.95), Color(0.98, 0.6, 0.75)]
+	for row in range(3):
+		var cy := 0.88 + row * 0.42
+		_mb(det, Vector3(fx * 0.48, cy - 0.17, -0.17), Vector3(0.05, 0.04, 0.78),
+			Color(0.85, 0.87, 0.9))
+		for col_i in range(4):
+			_mb(lit, Vector3(fx * 0.47, cy, -0.44 + col_i * 0.18), Vector3(0.05, 0.27, 0.13),
+				can_cols[rng.randi() % can_cols.size()])
+	# Moldura da vitrine, painel, boca de retirada, letreiro e pes
+	_mb(det, Vector3(fx * 0.47, 1.96, -0.17), Vector3(0.07, 0.08, 0.88), Color(0.92, 0.94, 0.96))
+	_mb(det, Vector3(fx * 0.47, 0.6, -0.17), Vector3(0.07, 0.08, 0.88), Color(0.92, 0.94, 0.96))
+	_mb(det, Vector3(fx * 0.45, 1.35, 0.44), Vector3(0.06, 0.85, 0.3), Color(0.16, 0.17, 0.22))
+	_mb(lit, Vector3(fx * 0.49, 1.62, 0.44), Vector3(0.04, 0.2, 0.2), Color(0.6, 0.95, 1.0))
+	_mb(lit, Vector3(fx * 0.49, 1.28, 0.44), Vector3(0.04, 0.07, 0.16), Color(1.0, 0.85, 0.4))
+	_mb(det, Vector3(fx * 0.45, 0.32, -0.1), Vector3(0.06, 0.36, 0.85), Color(0.12, 0.13, 0.17))
+	_mb(lit, Vector3(fx * 0.45, 1.92, 0.42), Vector3(0.06, 0.34, 0.34), Color(1.0, 0.96, 0.85))
+	_mb(det, Vector3(0, 1.25, 0.66), Vector3(0.62, 1.15, 0.05), Color.WHITE)
+	_mb(det, Vector3(0, 1.55, 0.68), Vector3(0.5, 0.42, 0.04), body_col.lightened(0.25))
+	for fz in [-0.5, 0.5]:
+		_mb(det, Vector3(0, 0.04, fz), Vector3(0.7, 0.08, 0.14), Color(0.2, 0.21, 0.26))
+	_merged(root, det, false, 85.0)
+	_merged(root, lit, true, 85.0)
+	return root
+
+func _make_traffic(side: int, z: float) -> Node3D:
+	var root := Node3D.new()
+	root.position = Vector3(0, 0, z)
+	add_child(root)
+	var dark := Color(0.18, 0.26, 0.26)
+	var det: Array = []
+	var lit: Array = []
+	# Poste, braco sobre a rua e tirante
+	_mb(det, Vector3(side * 4.62, 0.26, 0), Vector3(0.46, 0.52, 0.46), dark)
+	_mb(det, Vector3(side * 3.15, 4.98, 0), Vector3(3.05, 0.13, 0.13), dark)
+	_mb(det, Vector3(side * 3.95, 4.58, 0), Vector3(1.65, 0.07, 0.07), dark, -side * 0.6)
+	# Caixa do semaforo + viseiras
+	_mb(det, Vector3(side * 1.85, 4.22, 0), Vector3(0.44, 1.18, 0.38), Color(0.14, 0.15, 0.18))
+	for i in range(3):
+		_mb(det, Vector3(side * 1.85, 4.78 - i * 0.37, 0.24), Vector3(0.38, 0.06, 0.3),
+			Color(0.14, 0.15, 0.18))
+	# Sinal de pedestre no poste
+	_mb(det, Vector3(side * 4.62, 2.72, 0.3), Vector3(0.36, 0.64, 0.2), Color(0.14, 0.15, 0.18))
+	_mb(lit, Vector3(side * 4.62, 2.88, 0.42), Vector3(0.18, 0.18, 0.04), Color(1.0, 0.3, 0.3))
+	_mb(det, Vector3(side * 4.62, 2.56, 0.42), Vector3(0.18, 0.18, 0.04), Color(0.2, 0.4, 0.3))
+	# Faixa de pedestre + linha de parada + rampas tateis
+	for i in range(7):
+		_mb(det, Vector3(-3.3 + i * 1.1, 0.025, 0), Vector3(0.62, 0.03, 2.7),
+			Color(0.92, 0.93, 0.9))
+	_mb(det, Vector3(0, 0.025, 1.55), Vector3(7.6, 0.03, 0.18), Color(0.92, 0.93, 0.9))
+	_mb(det, Vector3(0, 0.025, -1.55), Vector3(7.6, 0.03, 0.18), Color(0.92, 0.93, 0.9))
+	_mb(det, Vector3(side * 1.9, 0.025, 2.35), Vector3(3.6, 0.03, 0.34), Color(0.95, 0.95, 0.92))
+	for s2 in [-1, 1]:
+		_mb(det, Vector3(s2 * 4.55, 0.05, 0), Vector3(0.75, 0.06, 1.6), Color(0.92, 0.76, 0.3))
+	_merged(root, det, false, 100.0)
+	_merged(root, lit, true, 100.0)
+	_cylinder(root, 0.07, 0.11, 5.05, Vector3(side * 4.62, 2.52, 0), dark, Vector3.ZERO, 10)
+	# Luzes (uma acesa, sorteada por semaforo)
+	var state := rng.randi() % 3
+	var lamp_cols := [Color(1.0, 0.22, 0.22), Color(1.0, 0.78, 0.2), Color(0.3, 0.95, 0.45)]
+	for i in range(3):
+		var on := i == state
+		_blob(root, 0.135, Vector3(side * 1.85, 4.59 - i * 0.37, 0.21),
+			lamp_cols[i] if on else lamp_cols[i].darkened(0.72),
+			Vector3(1, 1, 0.45), 1.9 if on else 0.0, false)
+	return root
+
+func _make_wire_span(side: int, z: float) -> Node3D:
+	var root := Node3D.new()
+	root.position = Vector3(side * 6.12, 0, z)
+	add_child(root)
+	var det: Array = []
+	var wire_col := Color(0.09, 0.09, 0.13)
+	# 3 fios com catenaria (vao de 12m, flecha de 0,55m)
+	var heights := [5.35, 5.72, 6.08]
+	var xoffs := [-0.16, 0.0, 0.16]
+	for wi in range(3):
+		var base_y: float = heights[wi]
+		for sgi in range(10):
+			var z1 := -6.0 + sgi * 1.2
+			var z2 := z1 + 1.2
+			var y1 := base_y - 0.55 * (1.0 - pow(z1 / 6.0, 2.0))
+			var y2 := base_y - 0.55 * (1.0 - pow(z2 / 6.0, 2.0))
+			_mb(det, Vector3(xoffs[wi], (y1 + y2) * 0.5, (z1 + z2) * 0.5),
+				Vector3(0.035, 0.035, 1.26), wire_col, 0.0, 0.0, -atan2(y2 - y1, 1.2))
+	# Poste na ponta do vao + cruzetas + isoladores
+	var pz := 5.7
+	for wi in range(3):
+		_mb(det, Vector3(0, heights[wi] - 0.06, pz), Vector3(1.15, 0.1, 0.1),
+			Color(0.42, 0.32, 0.22))
+		for xo in xoffs:
+			_mb(det, Vector3(xo, heights[wi] + 0.05, pz), Vector3(0.09, 0.13, 0.09),
+				Color(0.92, 0.94, 0.96))
+	for i in range(5):  # degraus de subida
+		_mb(det, Vector3(0.16 if i % 2 == 0 else -0.16, 1.1 + i * 0.55, pz),
+			Vector3(0.3, 0.05, 0.08), Color(0.4, 0.42, 0.46))
+	# Ramal descendo para o predio
+	_mb(det, Vector3(side * 0.28, 5.02, pz - 0.85), Vector3(0.03, 0.03, 1.9),
+		wire_col, 0.0, side * 0.42, 0.32)
+	_merged(root, det, false, 105.0)
+	_cylinder(root, 0.09, 0.14, 6.45, Vector3(0, 3.22, pz), Color(0.52, 0.5, 0.48),
+		Vector3.ZERO, 10)
+	if rng.randf() < 0.35:  # transformador
+		_cylinder(root, 0.34, 0.34, 0.98, Vector3(side * 0.45, 4.55, pz),
+			Color(0.45, 0.55, 0.52), Vector3.ZERO, 12, 0.0, false)
+	return root
+
+func _make_street_detail(z: float) -> Node3D:
+	var root := Node3D.new()
+	root.position = Vector3(0, 0, z)
+	add_child(root)
+	var det: Array = []
+	var lit: Array = []
+	for side in [-1, 1]:
+		# Meio-fio pintado alternado
+		for i in range(4):
+			var curb_col := Color(0.95, 0.76, 0.22) if i % 2 == 0 else Color(0.93, 0.93, 0.9)
+			_mb(det, Vector3(side * 4.3, 0.02, -2.25 + i * 1.5), Vector3(0.2, 0.2, 1.46), curb_col)
+		# Sarjeta escura junto ao meio-fio
+		_mb(det, Vector3(side * 4.02, 0.012, 0), Vector3(0.3, 0.025, 6.0), Color(0.2, 0.21, 0.28))
+		# Juntas das placas da calcada + faixa tatil
+		for i in range(4):
+			_mb(det, Vector3(side * 5.3, 0.075, -2.25 + i * 1.5), Vector3(2.15, 0.02, 0.07),
+				Color(0.52, 0.5, 0.48))
+		_mb(det, Vector3(side * 5.3, 0.075, 0), Vector3(0.07, 0.02, 6.0), Color(0.52, 0.5, 0.48))
+		_mb(det, Vector3(side * 4.78, 0.075, 0), Vector3(0.36, 0.025, 6.0), Color(0.9, 0.72, 0.28))
+		for i in range(4):
+			_mb(det, Vector3(side * 4.78, 0.09, -2.25 + i * 1.5), Vector3(0.38, 0.02, 0.08),
+				Color(0.72, 0.56, 0.2))
+		# Bueiro com grelha na sarjeta
+		if rng.randf() < 0.4:
+			var dz := rng.randf_range(-2.2, 2.2)
+			_mb(det, Vector3(side * 4.02, 0.03, dz), Vector3(0.44, 0.03, 0.92),
+				Color(0.14, 0.15, 0.18))
+			for i in range(5):
+				_mb(det, Vector3(side * 4.02, 0.045, dz - 0.36 + i * 0.18),
+					Vector3(0.4, 0.02, 0.07), Color(0.45, 0.47, 0.5))
+		# Balizadores com faixa refletiva
+		if rng.randf() < 0.55:
+			for bz in [-1.8, 1.8]:
+				_mb(det, Vector3(side * 4.58, 0.37, bz), Vector3(0.2, 0.62, 0.2),
+					Color(0.16, 0.32, 0.36))
+				_mb(lit, Vector3(side * 4.58, 0.56, bz), Vector3(0.22, 0.12, 0.22),
+					Color(0.98, 0.9, 0.55))
+		# Hidrante ocasional
+		if rng.randf() < 0.14:
+			var hz := rng.randf_range(-2.4, 2.4)
+			_mb(det, Vector3(side * 4.62, 0.34, hz), Vector3(0.34, 0.56, 0.34),
+				Color(0.88, 0.24, 0.24))
+			_mb(det, Vector3(side * 4.62, 0.72, hz), Vector3(0.3, 0.24, 0.3),
+				Color(0.95, 0.8, 0.25), 0.0, 0.78)
+			_mb(det, Vector3(side * 4.62, 0.48, hz), Vector3(0.44, 0.16, 0.2),
+				Color(0.75, 0.2, 0.2))
+			_mb(det, Vector3(side * 4.62, 0.48, hz), Vector3(0.2, 0.16, 0.44),
+				Color(0.75, 0.2, 0.2))
+	# Tampa de bueiro no asfalto (octogono de 2 quadrados girados)
+	if rng.randf() < 0.35:
+		var mx: float = [-3.2, 0.0, 3.2][rng.randi() % 3]
+		var mz := rng.randf_range(-2.2, 2.2)
+		_mb(det, Vector3(mx, 0.02, mz), Vector3(0.85, 0.03, 0.85), Color(0.24, 0.25, 0.3))
+		_mb(det, Vector3(mx, 0.02, mz), Vector3(0.85, 0.03, 0.85), Color(0.24, 0.25, 0.3),
+			0.0, 0.78)
+		_mb(det, Vector3(mx, 0.04, mz), Vector3(0.58, 0.02, 0.58), Color(0.34, 0.35, 0.4),
+			0.0, 0.39)
+	# Remendo de asfalto + rachaduras
+	if rng.randf() < 0.3:
+		var px: float = [-2.2, 2.2][rng.randi() % 2]
+		var pz2 := rng.randf_range(-1.8, 1.8)
+		_mb(det, Vector3(px, 0.015, pz2), Vector3(1.7, 0.02, 2.3), Color(0.16, 0.17, 0.24))
+		for i in range(3):
+			_mb(det, Vector3(px + rng.randf_range(-0.6, 0.6), 0.03,
+				pz2 + rng.randf_range(-0.9, 0.9)), Vector3(0.05, 0.02, 0.9),
+				Color(0.08, 0.08, 0.12), 0.0, rng.randf_range(-0.7, 0.7))
+	# Seta pintada na pista
+	if rng.randf() < 0.18:
+		var ax2: float = [-2.2, 0.0, 2.2][rng.randi() % 3]
+		_mb(det, Vector3(ax2, 0.025, 0.35), Vector3(0.3, 0.025, 1.6), Color(0.93, 0.94, 0.92))
+		_mb(det, Vector3(ax2 - 0.32, 0.025, -0.72), Vector3(0.26, 0.025, 0.95),
+			Color(0.93, 0.94, 0.92), 0.0, 0.72)
+		_mb(det, Vector3(ax2 + 0.32, 0.025, -0.72), Vector3(0.26, 0.025, 0.95),
+			Color(0.93, 0.94, 0.92), 0.0, -0.72)
+	_merged(root, det, false, 80.0)
+	_merged(root, lit, true, 80.0)
+	return root
+
+func _build_background() -> void:
+	var root := Node3D.new()
+	add_child(root)
+	# --- Skyline distante (silhueta azul-violeta + janelinhas acesas) ---
+	var det: Array = []
+	var lit: Array = []
+	var sil_a := Color(0.42, 0.5, 0.78)
+	var sil_b := Color(0.55, 0.5, 0.82)
+	var x := -74.0
+	while x < 74.0:
+		var bw := rng.randf_range(6.0, 11.0)
+		var bh := rng.randf_range(13.0, 34.0) * (1.0 - absf(x) / 190.0)
+		var bz := -124.0 + rng.randf_range(-7.0, 7.0)
+		var col := sil_a.lerp(sil_b, rng.randf())
+		_mb(det, Vector3(x + bw * 0.5, bh * 0.5, bz), Vector3(bw, bh, 8.0), col)
+		_mb(det, Vector3(x + bw * 0.5, bh + 0.7, bz), Vector3(bw * 0.55, 1.4, 5.0),
+			col.darkened(0.12))
+		if rng.randf() < 0.4:
+			_mb(det, Vector3(x + bw * 0.5, bh + 3.2, bz), Vector3(0.22, 5.0, 0.22),
+				col.darkened(0.2))
+			_mb(lit, Vector3(x + bw * 0.5, bh + 5.8, bz), Vector3(0.5, 0.5, 0.5),
+				Color(1.0, 0.35, 0.35))
+		var cols := int(bw / 1.7)
+		var rows := int(bh / 2.6)
+		for cx in range(cols):
+			for ry2 in range(rows):
+				if rng.randf() < 0.26:
+					_mb(lit, Vector3(x + 1.1 + cx * 1.7, 2.2 + ry2 * 2.6, bz + 4.06),
+						Vector3(0.55, 0.78, 0.1), Color(1.0, 0.85, 0.55))
+		x += bw + rng.randf_range(0.5, 2.5)
+	# Fileiras laterais de predios distantes (fecham o horizonte nas bordas)
+	for side in [-1, 1]:
+		for i in range(9):
+			var bz2 := -16.0 - i * 13.0 + rng.randf_range(-3.0, 3.0)
+			var bx: float = side * rng.randf_range(33.0, 47.0)
+			var bh2 := rng.randf_range(11.0, 26.0)
+			var col2 := sil_a.lerp(sil_b, rng.randf())
+			_mb(det, Vector3(bx, bh2 * 0.5, bz2), Vector3(9.0, bh2, 9.0), col2)
+			for ry3 in range(int(bh2 / 2.8)):
+				for cz2 in range(4):
+					if rng.randf() < 0.22:
+						_mb(lit, Vector3(bx - side * 4.56, 2.4 + ry3 * 2.8,
+							bz2 - 3.0 + cz2 * 2.0), Vector3(0.1, 0.78, 0.55),
+							Color(1.0, 0.85, 0.55))
+	_merged(root, det, false, 420.0)
+	_merged(root, lit, true, 420.0)
+	# --- Montanhas com neve (cones facetados) ---
+	var mounts := [[-60.0, -158.0, 44.0, 25.0], [-16.0, -168.0, 52.0, 32.0],
+		[30.0, -162.0, 47.0, 28.0], [70.0, -152.0, 38.0, 21.0]]
+	for m in mounts:
+		_cylinder(root, 0.6, m[2], m[3], Vector3(m[0], m[3] * 0.5 - 1.5, m[1]),
+			Color(0.45, 0.52, 0.8), Vector3.ZERO, 7, 0.0, false)
+		_cylinder(root, 0.5, m[2] * 0.33, m[3] * 0.34,
+			Vector3(m[0], m[3] - 1.5 - m[3] * 0.17, m[1]),
+			Color(0.97, 0.94, 1.0), Vector3.ZERO, 7, 0.0, false)
+	# --- Sol com halo (alinhado ao lado da luz direcional) ---
+	sun_disc = _blob(root, 6.0, Vector3(-28, 50, -152), Color(1.0, 0.88, 0.55),
+		Vector3.ONE, 2.2, false)
+	for halo_r in [13.0, 21.0]:
+		var halo_mat := StandardMaterial3D.new()
+		halo_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		halo_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		halo_mat.albedo_color = Color(1.0, 0.85, 0.5, 0.15 if halo_r < 15.0 else 0.07)
+		halo_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+		halo_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+		var halo := MeshInstance3D.new()
+		halo.mesh = _blob_mesh
+		halo.material_override = halo_mat
+		halo.position = sun_disc.position
+		halo.scale = Vector3(halo_r, halo_r, halo_r)
+		halo.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		root.add_child(halo)
+		sun_halo = halo
+	# --- Nuvens anime (topo branco, base lavanda) ---
+	for i in range(11):
+		var cloud := Node3D.new()
+		cloud.position = Vector3(rng.randf_range(-58, 58), rng.randf_range(17, 31),
+			rng.randf_range(-128, -48))
+		root.add_child(cloud)
+		for j in range(6):
+			var px := -4.2 + j * 1.7 + rng.randf_range(-0.4, 0.4)
+			var pr := rng.randf_range(1.7, 3.1) * (1.15 - absf(px) / 9.0)
+			_blob(cloud, pr, Vector3(px, rng.randf_range(0.1, 0.8), rng.randf_range(-0.7, 0.7)),
+				Color(1.0, 1.0, 1.0), Vector3(1.35, 0.52, 0.85), 0.18, false)
+			_blob(cloud, pr * 0.92, Vector3(px, -0.55, 0.25), Color(0.82, 0.84, 0.98),
+				Vector3(1.35, 0.42, 0.85), 0.1, false)
+		clouds.append(cloud)
+	# --- Roda-gigante distante (marco da cidade) ---
+	var wheel_root := Node3D.new()
+	wheel_root.position = Vector3(26, 21, -128)
+	root.add_child(wheel_root)
+	var legs: Array = []
+	_mb(legs, Vector3(-4.6, -9.5, 0), Vector3(0.55, 21.0, 0.55), Color(0.5, 0.45, 0.75), 0.42)
+	_mb(legs, Vector3(4.6, -9.5, 0), Vector3(0.55, 21.0, 0.55), Color(0.5, 0.45, 0.75), -0.42)
+	_merged(wheel_root, legs, false, 420.0)
+	wheel = Node3D.new()
+	wheel_root.add_child(wheel)
+	var torus := MeshInstance3D.new()
+	var tm := TorusMesh.new()
+	tm.inner_radius = 10.7
+	tm.outer_radius = 11.35
+	tm.rings = 48
+	tm.ring_segments = 10
+	torus.mesh = tm
+	torus.material_override = _mat(Color(0.92, 0.55, 0.78), 0.3)
+	torus.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	wheel.add_child(torus)
+	var wdet: Array = []
+	var wlit: Array = []
+	for i in range(8):
+		_mb(wdet, Vector3.ZERO, Vector3(0.28, 21.4, 0.28), Color(0.75, 0.7, 0.95),
+			float(i) * PI / 8.0)
+	var cabin_cols := [Color(0.95, 0.45, 0.5), Color(0.35, 0.75, 0.98),
+		Color(0.98, 0.8, 0.3), Color(0.5, 0.9, 0.55), Color(0.8, 0.55, 0.95)]
+	for i in range(12):
+		var ang := TAU * float(i) / 12.0
+		var cp := Vector3(cos(ang) * 11.0, sin(ang) * 11.0, 0)
+		_mb(wdet, cp, Vector3(1.8, 1.55, 1.45), cabin_cols[i % cabin_cols.size()])
+		_mb(wlit, cp + Vector3(0, 0.95, 0), Vector3(1.5, 0.35, 1.2), Color(1.0, 0.92, 0.65))
+	_merged(wheel, wdet, false, 420.0)
+	_merged(wheel, wlit, true, 420.0)
+	_cylinder(wheel, 1.15, 1.15, 0.9, Vector3.ZERO, Color(0.98, 0.8, 0.35),
+		Vector3(PI * 0.5, 0, 0), 16, 0.4, false)
+	# --- Passaros simples ---
+	for i in range(6):
+		var bird := Node3D.new()
+		bird.position = Vector3(rng.randf_range(-34, 30), rng.randf_range(14, 23),
+			rng.randf_range(-78, -38))
+		bird.rotation.y = -1.35
+		root.add_child(bird)
+		var bird_col := Color(0.16, 0.18, 0.3)
+		_blob(bird, 0.22, Vector3.ZERO, bird_col, Vector3(0.7, 0.6, 1.7), 0.0, false)
+		var pivots := []
+		for s3 in [-1, 1]:
+			var pivot := Node3D.new()
+			bird.add_child(pivot)
+			var wing := _box(pivot, Vector3(0.9, 0.06, 0.36), Vector3(s3 * 0.5, 0.04, 0), bird_col)
+			wing.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			pivots.append(pivot)
+		birds.append({node = bird, wl = pivots[0], wr = pivots[1],
+			speed = rng.randf_range(1.3, 2.3), phase = rng.randf() * TAU})
+
+func _pivot(parent: Node3D, pos: Vector3) -> Node3D:
+	var n := Node3D.new()
+	n.position = pos
+	parent.add_child(n)
+	return n
+
+func _cone(parent: Node3D, radius_top: float, radius_bottom: float, height: float, pos: Vector3, color: Color, rot_deg := Vector3.ZERO) -> MeshInstance3D:
+	var mesh := CylinderMesh.new()
+	mesh.top_radius = radius_top
+	mesh.bottom_radius = radius_bottom
+	mesh.height = height
+	mesh.radial_segments = 18
+	var inst := MeshInstance3D.new()
+	inst.mesh = mesh
+	inst.material_override = _mat(color)
+	inst.position = pos
+	inst.rotation_degrees = rot_deg
+	inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	parent.add_child(inst)
+	return inst
+
+func _torus(parent: Node3D, inner: float, outer: float, pos: Vector3, color: Color, rot_deg := Vector3.ZERO, scale_v := Vector3.ONE) -> MeshInstance3D:
+	# TorusMesh nasce deitado no plano XZ (furo vertical).
+	# rot z=90 -> plano YZ (roda vista de lado); rot x=90 -> plano XY (de frente).
+	var mesh := TorusMesh.new()
+	mesh.inner_radius = inner
+	mesh.outer_radius = outer
+	mesh.rings = 28
+	mesh.ring_segments = 12
+	var inst := MeshInstance3D.new()
+	inst.mesh = mesh
+	inst.material_override = _mat(color)
+	inst.position = pos
+	inst.rotation_degrees = rot_deg
+	inst.scale = scale_v
+	inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	parent.add_child(inst)
+	return inst
+
+func _plain(inst: MeshInstance3D) -> MeshInstance3D:
+	if inst.material_override:
+		inst.material_override.next_pass = null
+	inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return inst
+
+func _reg(key: String, inst: MeshInstance3D) -> MeshInstance3D:
+	var arr: Array = body_parts[key]
+	arr.append(inst)
+	return inst
+
+func _bp(key: String) -> Node3D:
+	return body_parts[key] as Node3D
+
+func _cyl(parent: Node3D, radius: float, height: float, pos: Vector3, color: Color, rot_deg := Vector3.ZERO, emission := 0.0, top_radius := -1.0) -> MeshInstance3D:
+	var mesh := CylinderMesh.new()
+	mesh.top_radius = radius if top_radius < 0.0 else top_radius
+	mesh.bottom_radius = radius
+	mesh.height = height
+	mesh.radial_segments = 20
+	var inst := MeshInstance3D.new()
+	inst.mesh = mesh
+	inst.material_override = _mat(color, emission)
+	inst.position = pos
+	inst.rotation_degrees = rot_deg
+	inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	parent.add_child(inst)
+	return inst
+
+func _paint(inst: MeshInstance3D, metallic: float, roughness: float) -> MeshInstance3D:
+	var m := inst.material_override as StandardMaterial3D
+	if m:
+		m.metallic = metallic
+		m.roughness = roughness
+	return inst
+
+func _glass_box(parent: Node3D, size: Vector3, pos: Vector3, tint := Color(0.15, 0.32, 0.5)) -> MeshInstance3D:
+	return _paint(_box(parent, size, pos, tint), 0.55, 0.16)
+
+func _label3d(parent: Node3D, text: String, pos: Vector3, pixel: float, color: Color, rot_y := 0.0) -> Label3D:
+	# Altura do texto ~= 96 * pixel. Nasce virado para +z (para o jogador).
+	var lab := Label3D.new()
+	lab.text = text
+	lab.font_size = 96
+	lab.pixel_size = pixel
+	lab.modulate = color
+	lab.outline_size = 8
+	lab.outline_modulate = Color(0, 0, 0, 0.35)
+	lab.shaded = true
+	lab.double_sided = false
+	lab.position = pos
+	lab.rotation_degrees = Vector3(0, rot_y, 0)
+	parent.add_child(lab)
+	return lab
+
+func _add_blinker(inst: MeshInstance3D, phase := 0.0) -> void:
+	_blinkers.append({node = inst, phase = phase})
+
+func _update_blinkers(delta: float) -> void:
+	_blink_t += delta
+	for i in range(_blinkers.size() - 1, -1, -1):
+		var b: Dictionary = _blinkers[i]
+		if not is_instance_valid(b.node):
+			_blinkers.remove_at(i)
+			continue
+		var m := (b.node as MeshInstance3D).material_override as StandardMaterial3D
+		if m:
+			var s := 0.5 + 0.5 * sin((_blink_t + float(b.phase)) * 7.0)
+			m.emission_energy_multiplier = 0.25 + s * 2.6
+
+func _wheel(parent: Node3D, pos: Vector3, radius: float, width: float, side: int) -> void:
+	_cyl(parent, radius, width, pos, Color(0.1, 0.1, 0.13), Vector3(0, 0, 90))
+	_torus(parent, radius * 0.7, radius * 1.01, pos, Color(0.17, 0.17, 0.21), Vector3(0, 0, 90))
+	var hub_x := pos.x + side * (width * 0.5 + 0.02)
+	_cyl(parent, radius * 0.58, 0.05, Vector3(hub_x, pos.y, pos.z), Color(0.86, 0.89, 0.93), Vector3(0, 0, 90))
+	_cyl(parent, radius * 0.2, 0.08, Vector3(hub_x, pos.y, pos.z), Color(0.34, 0.37, 0.44), Vector3(0, 0, 90))
+	for i in range(5):
+		var a := TAU * float(i) / 5.0
+		_sphere(parent, radius * 0.11, Vector3(hub_x + side * 0.035, pos.y + cos(a) * radius * 0.38, pos.z + sin(a) * radius * 0.38), Color(0.55, 0.6, 0.68), Vector3(0.5, 1, 1))
+
+func _plate(parent: Node3D, pos: Vector3, rot_y := 0.0) -> void:
+	var holder := Node3D.new()
+	holder.position = pos
+	holder.rotation_degrees = Vector3(0, rot_y, 0)
+	parent.add_child(holder)
+	_box(holder, Vector3(0.64, 0.21, 0.03), Vector3.ZERO, Color(0.96, 0.97, 0.98))
+	_box(holder, Vector3(0.64, 0.055, 0.035), Vector3(0, 0.078, 0), Color(0.12, 0.35, 0.85))
+	var texts := ["REI-26", "DASH-7", "ANIX-3", "REI-01"]
+	_label3d(holder, texts[rng.randi() % texts.size()], Vector3(0, -0.028, 0.025), 0.00155, Color(0.08, 0.1, 0.16))
+
+func _make_car() -> Node3D:
+	var node := Node3D.new()
+	var taxi := rng.randf() < 0.22
+	var palette := [Color(0.13, 0.52, 0.95), Color(0.93, 0.3, 0.38), Color(0.16, 0.78, 0.52),
+		Color(0.98, 0.62, 0.14), Color(0.66, 0.42, 0.95), Color(0.95, 0.55, 0.78),
+		Color(0.92, 0.93, 0.95), Color(0.16, 0.7, 0.82)]
+	var cc: Color = Color(0.98, 0.78, 0.1) if taxi else palette[rng.randi() % palette.size()]
+	var dark := cc.darkened(0.28)
+	var light := cc.lightened(0.22)
+	var chrome := Color(0.85, 0.88, 0.92)
+	var trim := Color(0.14, 0.15, 0.19)
+	# chassi e carroceria
+	_box(node, Vector3(1.66, 0.3, 4.45), Vector3(0, 0.32, -2.35), trim)
+	_paint(_box(node, Vector3(1.84, 0.58, 4.72), Vector3(0, 0.66, -2.36), cc), 0.35, 0.32)
+	_paint(_box(node, Vector3(1.88, 0.1, 4.45), Vector3(0, 0.93, -2.4), light), 0.35, 0.3)
+	var hood := _paint(_box(node, Vector3(1.68, 0.09, 1.3), Vector3(0, 1.0, -0.66), cc), 0.35, 0.3)
+	hood.rotation_degrees = Vector3(7, 0, 0)
+	var trunk := _paint(_box(node, Vector3(1.68, 0.09, 0.95), Vector3(0, 1.01, -4.22), cc), 0.35, 0.3)
+	trunk.rotation_degrees = Vector3(-5, 0, 0)
+	# cabine: vidros, teto, colunas
+	_glass_box(node, Vector3(1.6, 0.54, 2.1), Vector3(0, 1.25, -2.52))
+	_paint(_box(node, Vector3(1.68, 0.13, 1.92), Vector3(0, 1.57, -2.54), cc), 0.35, 0.3)
+	for side in [-1, 1]:
+		_box(node, Vector3(0.07, 0.06, 1.66), Vector3(side * 0.6, 1.66, -2.54), trim) # rack do teto
+	var shield := _glass_box(node, Vector3(1.52, 0.7, 0.06), Vector3(0, 1.27, -1.4))
+	shield.rotation_degrees = Vector3(-31, 0, 0)
+	var rear_glass := _glass_box(node, Vector3(1.5, 0.66, 0.06), Vector3(0, 1.27, -3.64))
+	rear_glass.rotation_degrees = Vector3(31, 0, 0)
+	for side in [-1, 1]:
+		var pa := _paint(_box(node, Vector3(0.09, 0.72, 0.09), Vector3(side * 0.79, 1.27, -1.42), cc), 0.3, 0.35)
+		pa.rotation_degrees = Vector3(-31, 0, 0)
+		var pc := _paint(_box(node, Vector3(0.1, 0.7, 0.1), Vector3(side * 0.79, 1.27, -3.62), cc), 0.3, 0.35)
+		pc.rotation_degrees = Vector3(31, 0, 0)
+		_box(node, Vector3(0.06, 0.54, 0.11), Vector3(side * 0.81, 1.25, -2.52), trim) # coluna B
+		_box(node, Vector3(0.04, 0.05, 2.12), Vector3(side * 0.82, 1.0, -2.52), chrome) # friso da janela
+	# portas, macanetas, saias, retrovisores
+	for side in [-1, 1]:
+		for dz in [-1.98, -3.06]:
+			_paint(_box(node, Vector3(0.04, 0.52, 1.0), Vector3(side * 0.93, 0.67, dz), dark), 0.3, 0.38)
+			_box(node, Vector3(0.05, 0.05, 0.27), Vector3(side * 0.96, 0.87, dz - 0.28), chrome)
+		for sz in [-1.46, -2.52, -3.58]:
+			_box(node, Vector3(0.045, 0.56, 0.035), Vector3(side * 0.935, 0.67, sz), trim)
+		_box(node, Vector3(0.06, 0.17, 2.55), Vector3(side * 0.92, 0.33, -2.45), trim)
+		_box(node, Vector3(0.04, 0.09, 0.2), Vector3(side * 0.94, 0.8, -1.18), Color(0.98, 0.6, 0.12), 0.7)
+		_box(node, Vector3(0.16, 0.05, 0.05), Vector3(side * 0.95, 1.18, -1.5), trim)
+		_paint(_box(node, Vector3(0.09, 0.2, 0.3), Vector3(side * 1.0, 1.24, -1.5), cc), 0.3, 0.35)
+		_glass_box(node, Vector3(0.03, 0.15, 0.24), Vector3(side * 1.05, 1.24, -1.5), Color(0.7, 0.85, 0.95))
+	# frente: grade, farois, para-choque, placa
+	_box(node, Vector3(1.04, 0.3, 0.09), Vector3(0, 0.72, 0.01), trim)
+	for i in range(3):
+		_box(node, Vector3(0.94, 0.045, 0.03), Vector3(0, 0.63 + i * 0.09, 0.065), chrome)
+	_sphere(node, 0.09, Vector3(0, 0.72, 0.07), chrome, Vector3(1, 1, 0.45))
+	for side in [-1, 1]:
+		_box(node, Vector3(0.44, 0.22, 0.09), Vector3(side * 0.66, 0.83, 0.01), trim)
+		_box(node, Vector3(0.37, 0.16, 0.04), Vector3(side * 0.66, 0.83, 0.06), Color(1, 0.96, 0.78), 1.5)
+		for lx in [-0.09, 0.09]:
+			_sphere(node, 0.055, Vector3(side * 0.66 + lx, 0.83, 0.09), Color(1, 1, 0.92), Vector3(1, 1, 0.5)).material_override = _mat(Color(1, 1, 0.92), 2.2)
+		_box(node, Vector3(0.37, 0.035, 0.045), Vector3(side * 0.66, 0.945, 0.06), Color(0.75, 0.95, 1), 1.8) # DRL
+		var turn := _box(node, Vector3(0.13, 0.16, 0.05), Vector3(side * 0.87, 0.83, 0.05), Color(0.98, 0.62, 0.1), 1.2)
+		_add_blinker(turn, 0.0) # pisca-alerta ligado: carro parado na pista
+	_paint(_box(node, Vector3(1.9, 0.34, 0.24), Vector3(0, 0.38, 0.0), dark), 0.3, 0.4)
+	_box(node, Vector3(1.18, 0.16, 0.06), Vector3(0, 0.29, 0.13), trim)
+	for side in [-1, 1]:
+		_sphere(node, 0.07, Vector3(side * 0.7, 0.31, 0.14), Color(1, 0.95, 0.75), Vector3(1, 1, 0.5)).material_override = _mat(Color(1, 0.95, 0.75), 1.6)
+	_plate(node, Vector3(0, 0.55, 0.14))
+	# traseira: lanternas, placa, escape, aerofolio opcional
+	for side in [-1, 1]:
+		_box(node, Vector3(0.46, 0.18, 0.07), Vector3(side * 0.63, 0.88, -4.74), Color(0.85, 0.12, 0.2), 1.1)
+		_box(node, Vector3(0.46, 0.05, 0.075), Vector3(side * 0.63, 0.76, -4.74), Color(0.98, 0.62, 0.1), 0.7)
+	_paint(_box(node, Vector3(1.9, 0.34, 0.22), Vector3(0, 0.4, -4.74), dark), 0.3, 0.4)
+	_plate(node, Vector3(0, 0.66, -4.78), 180.0)
+	_cyl(node, 0.06, 0.26, Vector3(0.62, 0.2, -4.82), chrome, Vector3(90, 0, 0))
+	_cyl(node, 0.042, 0.27, Vector3(0.62, 0.2, -4.83), trim, Vector3(90, 0, 0))
+	if rng.randf() < 0.35:
+		for side in [-1, 1]:
+			_box(node, Vector3(0.08, 0.24, 0.3), Vector3(side * 0.62, 1.14, -4.58), dark)
+		_paint(_box(node, Vector3(1.62, 0.07, 0.36), Vector3(0, 1.29, -4.6), dark), 0.3, 0.35)
+	_box(node, Vector3(0.05, 0.16, 0.3), Vector3(0, 1.7, -3.28), dark) # antena tubarao
+	# rodas com caixa de roda
+	for side in [-1, 1]:
+		for wz in [-0.88, -3.92]:
+			_cyl(node, 0.53, 0.05, Vector3(side * 0.9, 0.44, wz), trim, Vector3(0, 0, 90))
+			_wheel(node, Vector3(side * 0.8, 0.42, wz), 0.42, 0.3, side)
+	if taxi:
+		_box(node, Vector3(0.64, 0.26, 0.32), Vector3(0, 1.82, -2.54), Color(1, 0.97, 0.85), 0.9)
+		_label3d(node, "TAXI", Vector3(0, 1.82, -2.36), 0.0026, Color(0.1, 0.1, 0.12))
+		for side in [-1, 1]:
+			for i in range(8):
+				var chk := Color(0.1, 0.1, 0.12) if i % 2 == 0 else Color.WHITE
+				_box(node, Vector3(0.03, 0.17, 0.3), Vector3(side * 0.945, 0.5, -1.35 - i * 0.32), chk)
+	return node
+
+func _make_bus() -> Node3D:
+	var node := Node3D.new()
+	var palette := [Color(0.1, 0.62, 0.72), Color(0.95, 0.5, 0.16), Color(0.2, 0.45, 0.9),
+		Color(0.9, 0.42, 0.62), Color(0.25, 0.72, 0.45)]
+	var cc: Color = palette[rng.randi() % palette.size()]
+	var dark := cc.darkened(0.3)
+	var cream := Color(0.97, 0.95, 0.9)
+	var trim := Color(0.16, 0.17, 0.21)
+	var chrome := Color(0.85, 0.88, 0.92)
+	# carroceria
+	_box(node, Vector3(1.9, 0.55, 9.25), Vector3(0, 0.42, -4.68), trim)
+	_paint(_box(node, Vector3(2.0, 2.2, 9.4), Vector3(0, 1.72, -4.7), cc), 0.3, 0.36)
+	_paint(_box(node, Vector3(1.88, 0.24, 9.15), Vector3(0, 2.92, -4.7), cream), 0.25, 0.4)
+	for side in [-1, 1]:
+		_cyl(node, 0.12, 9.15, Vector3(side * 0.94, 2.84, -4.7), cream, Vector3(90, 0, 0)) # canto arredondado do teto
+		_box(node, Vector3(0.04, 0.36, 9.0), Vector3(side * 1.01, 1.02, -4.7), cream) # faixa lateral
+		_box(node, Vector3(0.04, 0.09, 9.0), Vector3(side * 1.01, 1.26, -4.7), dark)
+	_box(node, Vector3(1.08, 0.24, 3.3), Vector3(0, 3.14, -4.6), Color(0.82, 0.85, 0.88)) # ar-condicionado
+	for i in range(5):
+		_box(node, Vector3(0.9, 0.05, 0.09), Vector3(0, 3.27, -3.35 - i * 0.62), Color(0.55, 0.58, 0.64))
+	# frente: para-brisa, letreiro, farois, grade, placa, retrovisores
+	_glass_box(node, Vector3(1.78, 1.02, 0.08), Vector3(0, 2.28, 0.01))
+	_box(node, Vector3(0.07, 1.02, 0.05), Vector3(0, 2.28, 0.06), dark)
+	for side in [-1, 1]:
+		var wiper := _box(node, Vector3(0.035, 0.62, 0.03), Vector3(side * 0.42, 2.02, 0.07), trim)
+		wiper.rotation_degrees = Vector3(0, 0, side * 24)
+	_box(node, Vector3(1.52, 0.36, 0.09), Vector3(0, 2.98, 0.02), trim)
+	var dests := ["CENTRO", "PRAIA", "MERCADO", "REIDASH"]
+	_label3d(node, dests[rng.randi() % dests.size()], Vector3(0, 2.98, 0.08), 0.0034, Color(1, 0.72, 0.2))
+	_box(node, Vector3(0.92, 0.44, 0.07), Vector3(0, 1.28, 0.02), trim)
+	for i in range(3):
+		_box(node, Vector3(0.8, 0.05, 0.03), Vector3(0, 1.16 + i * 0.12, 0.065), chrome)
+	_sphere(node, 0.1, Vector3(0, 1.28, 0.07), chrome, Vector3(1, 1, 0.45))
+	for side in [-1, 1]:
+		_cyl(node, 0.18, 0.08, Vector3(side * 0.7, 1.32, 0.02), trim, Vector3(90, 0, 0))
+		_sphere(node, 0.13, Vector3(side * 0.7, 1.32, 0.07), Color(1, 0.96, 0.78), Vector3(1, 1, 0.55)).material_override = _mat(Color(1, 0.96, 0.78), 1.8)
+		var turn := _box(node, Vector3(0.14, 0.2, 0.06), Vector3(side * 0.92, 1.32, 0.04), Color(0.98, 0.62, 0.1), 1.2)
+		_add_blinker(turn, 0.0)
+		_sphere(node, 0.07, Vector3(side * 0.72, 0.82, 0.1), Color(1, 0.95, 0.75), Vector3(1, 1, 0.5)).material_override = _mat(Color(1, 0.95, 0.75), 1.4)
+		_cyl(node, 0.03, 0.42, Vector3(side * 1.06, 2.66, 0.12), trim, Vector3(0, 0, side * 55))
+		_box(node, Vector3(0.09, 0.34, 0.2), Vector3(side * 1.08, 2.42, 0.16), trim)
+		_glass_box(node, Vector3(0.03, 0.28, 0.15), Vector3(side * 1.13, 2.42, 0.16), Color(0.7, 0.85, 0.95))
+	_box(node, Vector3(2.04, 0.42, 0.26), Vector3(0, 0.48, 0.03), Color(0.42, 0.45, 0.5))
+	_plate(node, Vector3(0, 0.86, 0.1))
+	# laterais: janelas, porta, letreiro, bagageiros, marcadores
+	for side in [-1, 1]:
+		_box(node, Vector3(0.04, 0.07, 8.6), Vector3(side * 1.01, 2.76, -4.85), cream)
+		_box(node, Vector3(0.04, 0.07, 8.6), Vector3(side * 1.01, 1.82, -4.85), cream)
+		for i in range(6):
+			_glass_box(node, Vector3(0.05, 0.86, 1.16), Vector3(side * 1.01, 2.29, -1.85 - i * 1.38))
+		for i in range(3):
+			var marker := _box(node, Vector3(0.04, 0.09, 0.16), Vector3(side * 1.02, 0.72, -1.6 - i * 3.1), Color(0.98, 0.62, 0.1), 1.0)
+			_add_blinker(marker, 0.45)
+	_glass_box(node, Vector3(0.05, 1.86, 1.08), Vector3(1.01, 1.42, -0.92)) # porta dupla (lado direito)
+	_box(node, Vector3(0.055, 1.86, 0.05), Vector3(1.02, 1.42, -0.92), dark)
+	_box(node, Vector3(0.3, 0.09, 1.1), Vector3(1.06, 0.44, -0.92), trim) # degrau
+	for i in range(3):
+		_box(node, Vector3(0.04, 0.62, 1.7), Vector3(-1.01, 0.95, -2.6 - i * 2.2), dark) # bagageiros
+	_label3d(node, "ReiDash Transportes", Vector3(1.04, 1.5, -5.4), 0.0038, cream, 90.0)
+	_label3d(node, "ReiDash Transportes", Vector3(-1.04, 1.5, -5.4), 0.0038, cream, -90.0)
+	# traseira
+	_glass_box(node, Vector3(1.6, 0.8, 0.07), Vector3(0, 2.35, -9.41))
+	for side in [-1, 1]:
+		_box(node, Vector3(0.16, 0.62, 0.07), Vector3(side * 0.86, 1.35, -9.42), Color(0.85, 0.12, 0.2), 1.1)
+		_box(node, Vector3(0.16, 0.16, 0.075), Vector3(side * 0.86, 1.72, -9.42), Color(0.98, 0.62, 0.1), 0.7)
+	_box(node, Vector3(2.04, 0.42, 0.24), Vector3(0, 0.48, -9.42), Color(0.42, 0.45, 0.5))
+	_plate(node, Vector3(0, 0.92, -9.48), 180.0)
+	_label3d(node, "MANTENHA DISTANCIA", Vector3(0, 1.78, -9.46), 0.0026, cream, 180.0)
+	_cyl(node, 0.07, 0.3, Vector3(-0.7, 0.22, -9.5), chrome, Vector3(90, 0, 0))
+	for side in [-1, 1]:
+		for wz in [-1.65, -7.55]:
+			_cyl(node, 0.65, 0.05, Vector3(side * 0.99, 0.55, wz), trim, Vector3(0, 0, 90))
+			_wheel(node, Vector3(side * 0.84, 0.52, wz), 0.52, 0.36, side)
+	return node
+
+func _make_cone(parent: Node3D, pos: Vector3) -> void:
+	_box(parent, Vector3(0.46, 0.05, 0.46), pos + Vector3(0, 0.025, 0), Color(0.9, 0.38, 0.1))
+	_cyl(parent, 0.27, 0.68, pos + Vector3(0, 0.38, 0), Color(0.98, 0.45, 0.12), Vector3.ZERO, 0.0, 0.045)
+	_cyl(parent, 0.185, 0.19, pos + Vector3(0, 0.4, 0), Color.WHITE, Vector3.ZERO, 0.0, 0.135)
+
+func _make_obra() -> Node3D:
+	var node := Node3D.new()
+	var orange := Color(0.98, 0.5, 0.13)
+	var steel := Color(0.45, 0.48, 0.55)
+	_box(node, Vector3(1.92, 0.46, 0.1), Vector3(0, 0.78, 0), Color(0.97, 0.96, 0.94))
+	for i in range(5):
+		var stripe := _box(node, Vector3(0.21, 0.46, 0.035), Vector3(-0.72 + i * 0.36, 0.78, 0.06), orange)
+		stripe.rotation_degrees = Vector3(0, 0, 32)
+	_box(node, Vector3(1.98, 0.1, 0.15), Vector3(0, 1.05, 0), orange)
+	_box(node, Vector3(1.98, 0.1, 0.15), Vector3(0, 0.51, 0), orange)
+	for side in [-1, 1]:
+		for lean in [-1, 1]:
+			var leg := _box(node, Vector3(0.09, 0.92, 0.09), Vector3(side * 0.78, 0.34, lean * 0.17), steel)
+			leg.rotation_degrees = Vector3(lean * 24, 0, 0)
+		_box(node, Vector3(0.36, 0.07, 0.78), Vector3(side * 0.78, 0.035, 0), steel)
+		_sphere(node, 0.23, Vector3(side * 0.78, 0.13, 0.12), Color(0.76, 0.66, 0.48), Vector3(1.25, 0.55, 1.5)) # saco de areia
+		_box(node, Vector3(0.16, 0.16, 0.04), Vector3(side * 0.84, 0.78, 0.07), Color(0.9, 0.15, 0.2), 0.9) # refletor
+	# luz de obra piscante no canto superior
+	_cyl(node, 0.035, 0.24, Vector3(0.66, 1.2, 0), steel)
+	_cyl(node, 0.1, 0.09, Vector3(0.66, 1.13, 0), Color(0.16, 0.16, 0.2))
+	var dome := _sphere(node, 0.14, Vector3(0.66, 1.36, 0), Color(1, 0.62, 0.1), Vector3(1, 0.85, 1))
+	dome.material_override = _mat(Color(1, 0.62, 0.1), 1.6)
+	_add_blinker(dome, rng.randf() * 0.9)
+	_make_cone(node, Vector3(-0.8, 0, 0.66))
+	_make_cone(node, Vector3(0.82, 0, 0.6))
+	return node
+
+func _crate(parent: Node3D, pos: Vector3, size: Vector3, rot_y: float, tint: Color) -> void:
+	var holder := Node3D.new()
+	holder.position = pos
+	holder.rotation_degrees = Vector3(0, rot_y, 0)
+	parent.add_child(holder)
+	var batten := tint.darkened(0.22)
+	_box(holder, size, Vector3.ZERO, tint)
+	for face in [-1, 1]: # ripas na frente e atras
+		var fz: float = face * (size.z * 0.5 + 0.012)
+		for sx in [-1, 1]:
+			_box(holder, Vector3(0.1, size.y, 0.04), Vector3(sx * (size.x * 0.5 - 0.05), 0, fz), batten)
+		for sy in [-1, 1]:
+			_box(holder, Vector3(size.x, 0.1, 0.04), Vector3(0, sy * (size.y * 0.5 - 0.05), fz), batten)
+		var diag_len := sqrt(size.x * size.x + size.y * size.y) * 0.9
+		var diag := _box(holder, Vector3(0.1, diag_len, 0.035), Vector3(0, 0, fz), batten)
+		diag.rotation_degrees = Vector3(0, 0, rad_to_deg(atan2(size.x, size.y)) * (1.0 if face > 0 else -1.0))
+	for sx in [-1, 1]: # ripas laterais
+		_box(holder, Vector3(0.04, size.y, 0.1), Vector3(sx * (size.x * 0.5 + 0.012), 0, size.z * 0.5 - 0.05), batten)
+		_box(holder, Vector3(0.04, size.y, 0.1), Vector3(sx * (size.x * 0.5 + 0.012), 0, -size.z * 0.5 + 0.05), batten)
+	_box(holder, Vector3(size.x + 0.05, 0.06, size.z + 0.05), Vector3(0, size.y * 0.5 + 0.02, 0), batten)
+
+func _make_crates() -> Node3D:
+	var node := Node3D.new()
+	var woods := [Color(0.78, 0.58, 0.34), Color(0.7, 0.5, 0.3), Color(0.84, 0.64, 0.4)]
+	_crate(node, Vector3(-0.08, 0.3, 0), Vector3(1.58, 0.6, 1.12), 4.0, woods[rng.randi() % 3])
+	_crate(node, Vector3(0.1, 0.88, -0.05), Vector3(1.24, 0.52, 0.96), -7.0, woods[rng.randi() % 3])
+	_box(node, Vector3(0.52, 0.3, 0.03), Vector3(0.1, 0.88, 0.46), Color(0.96, 0.94, 0.88))
+	_label3d(node, "FRAGIL", Vector3(0.1, 0.88, 0.49), 0.0028, Color(0.75, 0.18, 0.16))
+	_sphere(node, 0.26, Vector3(-0.78, 0.16, 0.52), Color(0.8, 0.7, 0.52), Vector3(1.15, 0.68, 1.15)) # saco
+	_sphere(node, 0.2, Vector3(0.82, 0.13, 0.48), Color(0.72, 0.62, 0.45), Vector3(1.15, 0.68, 1.15))
+	var plank := _box(node, Vector3(0.24, 1.15, 0.05), Vector3(0.86, 0.42, -0.1), woods[0])
+	plank.rotation_degrees = Vector3(0, 0, -38)
+	return node
+
+func _make_tires() -> Node3D:
+	var node := Node3D.new()
+	var rubber := Color(0.13, 0.13, 0.16)
+	for i in range(3):
+		var off := Vector3(rng.randf_range(-0.05, 0.05), 0.15 + i * 0.28, rng.randf_range(-0.05, 0.05))
+		_torus(node, 0.3, 0.58, off, rubber)
+		_torus(node, 0.37, 0.47, off + Vector3(0, 0.125, 0), Color(0.9, 0.9, 0.88)) # faixa branca
+	_cyl(node, 0.3, 0.07, Vector3(0, 0.86, 0), Color(0.6, 0.63, 0.68)) # aro do pneu de cima
+	_cyl(node, 0.1, 0.09, Vector3(0, 0.87, 0), Color(0.3, 0.32, 0.38))
+	var lean := _torus(node, 0.3, 0.58, Vector3(0.8, 0.5, 0.18), rubber, Vector3(0, 18, 76))
+	lean.rotation_degrees = Vector3(10, 18, 76)
+	_box(node, Vector3(0.2, 0.1, 0.04), Vector3(-0.42, 0.43, 0.42), Color(0.95, 0.8, 0.2)) # marca de giz
+	_make_cone(node, Vector3(-0.82, 0, 0.58))
+	return node
+
+func _make_cart() -> Node3D:
+	var node := Node3D.new()
+	var palette := [Color(0.12, 0.62, 0.66), Color(0.88, 0.34, 0.3), Color(0.35, 0.62, 0.3)]
+	var cc: Color = palette[rng.randi() % palette.size()]
+	var wood := Color(0.72, 0.52, 0.32)
+	_box(node, Vector3(1.78, 0.6, 1.04), Vector3(0, 0.52, 0), cc)
+	_box(node, Vector3(1.58, 0.42, 0.04), Vector3(0, 0.52, 0.53), cc.lightened(0.25))
+	for i in range(7):
+		_box(node, Vector3(0.05, 0.42, 0.045), Vector3(-0.72 + i * 0.24, 0.52, 0.54), cc.darkened(0.2))
+	for i in range(8): # saia listrada sob o balcao
+		var stripe_c := Color.WHITE if i % 2 == 0 else cc.darkened(0.1)
+		_box(node, Vector3(0.23, 0.18, 0.04), Vector3(-0.82 + i * 0.235, 0.76, 0.56), stripe_c)
+	_box(node, Vector3(1.94, 0.08, 1.18), Vector3(0, 0.86, 0), wood) # balcao
+	# pilhas de frutas
+	var fruits := [Color(0.98, 0.55, 0.12), Color(0.9, 0.2, 0.25), Color(0.98, 0.85, 0.2)]
+	for p in range(3):
+		var cx := -0.58 + p * 0.58
+		_box(node, Vector3(0.52, 0.09, 0.72), Vector3(cx, 0.94, 0), wood.darkened(0.15))
+		for ix in range(3):
+			for iz in range(4):
+				_sphere(node, 0.105, Vector3(cx - 0.16 + ix * 0.16, 1.05, -0.27 + iz * 0.18), fruits[p])
+		for ix in range(2):
+			for iz in range(3):
+				_sphere(node, 0.1, Vector3(cx - 0.08 + ix * 0.16, 1.2, -0.18 + iz * 0.18), fruits[p].lightened(0.12))
+	# rodas de raios, pernas, alca, placa, lanternas
+	for side in [-1, 1]:
+		var wp := Vector3(side * 0.93, 0.44, -0.12)
+		_torus(node, 0.3, 0.45, wp, Color(0.2, 0.16, 0.12), Vector3(0, 0, 90))
+		_cyl(node, 0.09, 0.1, wp, wood, Vector3(0, 0, 90))
+		for i in range(3):
+			var spoke := _cyl(node, 0.024, 0.8, wp, wood)
+			spoke.rotation_degrees = Vector3(i * 60, 0, 0)
+		var leg := _box(node, Vector3(0.08, 0.62, 0.08), Vector3(side * 0.72, 0.26, 0.48), wood.darkened(0.2))
+		leg.rotation_degrees = Vector3(14, 0, 0)
+		var handle := _cyl(node, 0.032, 0.85, Vector3(side * 0.68, 0.72, -0.82), wood)
+		handle.rotation_degrees = Vector3(62, 0, 0)
+		_sphere(node, 0.09, Vector3(side * 0.88, 0.68, 0.58), Color(1, 0.8, 0.4)).material_override = _mat(Color(1, 0.8, 0.4), 1.3)
+	_box(node, Vector3(0.94, 0.3, 0.04), Vector3(0, 0.5, 0.58), Color(0.97, 0.94, 0.85))
+	_label3d(node, "FRUTAS", Vector3(0, 0.5, 0.615), 0.003, Color(0.16, 0.45, 0.2))
+	return node
+
+func _make_sign() -> Node3D:
+	var node := Node3D.new()
+	var steel := Color(0.45, 0.48, 0.55)
+	for side in [-1, 1]:
+		_cyl(node, 0.055, 2.5, Vector3(side * 0.96, 1.25, 0), steel)
+		_cyl(node, 0.068, 0.2, Vector3(side * 0.96, 0.62, 0), Color.WHITE)
+		_cyl(node, 0.068, 0.2, Vector3(side * 0.96, 1.12, 0), Color(0.9, 0.2, 0.22))
+		_sphere(node, 0.22, Vector3(side * 0.96, 0.11, 0.1), Color(0.76, 0.66, 0.48), Vector3(1.2, 0.55, 1.45))
+	var variant := rng.randi() % 3
+	var panel_c: Color = [Color(0.98, 0.52, 0.13), Color(0.97, 0.96, 0.94), Color(0.14, 0.42, 0.85)][variant]
+	_box(node, Vector3(1.98, 0.98, 0.09), Vector3(0, 1.93, 0), panel_c)
+	_box(node, Vector3(2.04, 0.09, 0.12), Vector3(0, 2.45, 0), panel_c.darkened(0.25))
+	_box(node, Vector3(2.04, 0.09, 0.12), Vector3(0, 1.41, 0), panel_c.darkened(0.25))
+	if variant == 0: # DESVIO com seta
+		_label3d(node, "DESVIO", Vector3(0, 2.16, 0.07), 0.0052, Color(0.1, 0.1, 0.12))
+		_box(node, Vector3(0.85, 0.17, 0.04), Vector3(-0.12, 1.68, 0.07), Color(0.1, 0.1, 0.12))
+		for lean in [-1, 1]:
+			var head := _box(node, Vector3(0.42, 0.17, 0.04), Vector3(0.42, 1.68 + lean * 0.14, 0.07), Color(0.1, 0.1, 0.12))
+			head.rotation_degrees = Vector3(0, 0, lean * -42)
+	elif variant == 1: # proibido
+		_torus(node, 0.29, 0.43, Vector3(0, 1.98, 0.07), Color(0.88, 0.14, 0.18), Vector3(90, 0, 0))
+		var slash := _box(node, Vector3(0.14, 0.82, 0.04), Vector3(0, 1.98, 0.075), Color(0.88, 0.14, 0.18))
+		slash.rotation_degrees = Vector3(0, 0, 45)
+		_label3d(node, "PARE", Vector3(0, 1.56, 0.07), 0.0032, Color(0.12, 0.12, 0.14))
+	else: # placa azul com chevrons
+		_label3d(node, "REIDASH", Vector3(0, 2.18, 0.07), 0.0048, Color.WHITE)
+		for cx in [-0.45, 0.0, 0.45]:
+			for lean in [-1, 1]:
+				var chev := _box(node, Vector3(0.34, 0.13, 0.04), Vector3(cx + lean * 0.11, 1.72, 0.07), Color.WHITE)
+				chev.rotation_degrees = Vector3(0, 0, lean * 42)
+	var dome := _sphere(node, 0.12, Vector3(0, 2.6, 0), Color(1, 0.62, 0.1), Vector3(1, 0.85, 1))
+	dome.material_override = _mat(Color(1, 0.62, 0.1), 1.6)
+	_add_blinker(dome, rng.randf() * 0.9)
+	return node
+
+func _make_awning() -> Node3D:
+	var node := Node3D.new()
+	var pairs := [[Color(0.9, 0.28, 0.32), Color.WHITE], [Color(0.14, 0.62, 0.66), Color(0.97, 0.94, 0.85)],
+		[Color(0.55, 0.38, 0.9), Color.WHITE]]
+	var pair: Array = pairs[rng.randi() % pairs.size()]
+	var wood := Color(0.6, 0.44, 0.28)
+	for sx in [-1, 1]:
+		for sz in [-1, 1]:
+			_cyl(node, 0.05, 1.78, Vector3(sx * 0.95, 0.89, sz * 0.55), wood)
+			_sphere(node, 0.07, Vector3(sx * 0.95, 1.82, sz * 0.55), wood.darkened(0.2))
+	for i in range(6): # toldo listrado inclinado
+		var panel := _box(node, Vector3(0.35, 0.06, 1.52), Vector3(-0.875 + i * 0.35, 1.88, 0), pair[i % 2])
+		panel.rotation_degrees = Vector3(13, 0, 0)
+	for i in range(8): # babado frontal
+		_box(node, Vector3(0.26, 0.3, 0.045), Vector3(-0.91 + i * 0.26, 1.64, 0.72), pair[i % 2])
+	_label3d(node, "BANCA", Vector3(0, 1.64, 0.76), 0.0038, Color(0.14, 0.12, 0.16))
+	for i in range(3): # lanternas penduradas (base a ~1.32 m, deslizando passa)
+		var lx := -0.62 + i * 0.62
+		_cyl(node, 0.014, 0.22, Vector3(lx, 1.58, 0.58), Color(0.2, 0.18, 0.16))
+		_sphere(node, 0.11, Vector3(lx, 1.42, 0.58), Color(1, 0.78, 0.42), Vector3(1, 1.15, 1)).material_override = _mat(Color(1, 0.78, 0.42), 1.5)
+	_box(node, Vector3(2.0, 0.08, 0.08), Vector3(0, 1.76, -0.55), wood) # travessa traseira
+	return node
+
+func _make_obstacle(visual: String) -> Node3D:
+	match visual:
+		"car": return _make_car()
+		"bus": return _make_bus()
+		"obra": return _make_obra()
+		"crate": return _make_crates()
+		"tires": return _make_tires()
+		"cart": return _make_cart()
+		"sign": return _make_sign()
+		"awning": return _make_awning()
+	return _make_obra()
+
+func _collision_kind(visual: String) -> String:
+	match visual:
+		"obra", "crate", "tires", "cart": return "barrier"
+		"sign", "awning": return "block"
+		"bus": return "bus"
+	return "car"
+
+func _jump_visual() -> String:
+	var pool := ["obra", "obra", "crate", "tires", "cart"]
+	return pool[rng.randi() % pool.size()]
+
+func _slide_visual() -> String:
+	return "sign" if rng.randf() < 0.62 else "awning"
+
+func _spawn_coin(lane_i: int, x: float, y: float, z: float) -> void:
+	var node := Node3D.new()
+	node.position = Vector3(x, y, z)
+	add_child(node)
+	var coin := MeshInstance3D.new()
+	var cyl := CylinderMesh.new()
+	cyl.top_radius = 0.38
+	cyl.bottom_radius = 0.38
+	cyl.height = 0.1
+	coin.mesh = cyl
+	coin.material_override = _mat(Color(1.0, 0.84, 0.2), 0.55)
+	coin.rotation_degrees = Vector3(90, 0, 0)
+	node.add_child(coin)
+	_torus(node, 0.29, 0.4, Vector3.ZERO, Color(0.95, 0.68, 0.12), Vector3(90, 0, 0))
+	_sphere(node, 0.16, Vector3(0, 0, 0.06), Color(1.0, 0.95, 0.55)).material_override = _mat(Color(1.0, 0.95, 0.55), 0.8)
+	items.append({node = node, kind = "coin", lane = lane_i, passed = false})
+
+func _spawn_power(lane_i: int) -> void:
+	var kinds := ["magnet", "shield", "sneakers", "multi"]
+	var pk: String = kinds[rng.randi() % kinds.size()]
+	var pcolors := {"magnet": Color(0.95, 0.25, 0.35), "shield": Color(0.25, 0.75, 0.98),
+		"sneakers": Color(0.35, 0.9, 0.45), "multi": Color(0.98, 0.8, 0.2)}
+	var node := Node3D.new()
+	node.position = Vector3(LANES[lane_i], 1.15, -72)
+	add_child(node)
+	_sphere(node, 0.52, Vector3.ZERO, pcolors[pk]).material_override = _mat(pcolors[pk], 0.9)
+	_torus(node, 0.58, 0.68, Vector3.ZERO, Color.WHITE, Vector3(70, 0, 20))
+	_sphere(node, 0.3, Vector3(0, 0, 0.38), Color.WHITE).material_override = _mat(Color.WHITE, 0.7)
+	items.append({node = node, kind = pk, lane = lane_i, passed = false})
+	_rows_since_power = 0
+
+func _spawn_coins(row: Dictionary) -> void:
+	var mode: String = row.coin_mode
+	var cl: int = row.coin_lane
+	match mode:
+		"line": # fileira na faixa livre, comecando antes do obstaculo
+			for i in range(6):
+				_spawn_coin(cl, LANES[cl], 0.95, -68.0 - i * 1.9)
+		"arc": # arco sobre obstaculo de pular (altura do pulo: apice ~3.1 m)
+			var ys := [0.95, 1.65, 2.25, 2.55, 2.25, 1.65, 0.95]
+			for i in range(7):
+				_spawn_coin(cl, LANES[cl], ys[i], -72.0 + (3 - i) * 1.7)
+		"low": # fileira baixa guiando o deslize
+			for i in range(6):
+				_spawn_coin(cl, LANES[cl], 0.62, -67.5 - i * 1.8)
+		"stair": # escadinha guiando da faixa atual ate a faixa livre
+			var from_lane: int = row.coin_from
+			for i in range(7):
+				var t := float(i) / 6.0
+				var x := lerpf(LANES[from_lane], LANES[cl], t)
+				var li := roundi(lerpf(float(from_lane), float(cl), t))
+				_spawn_coin(li, x, 0.95, -61.5 - i * 1.55)
+		"zig":
+			for i in range(8):
+				_spawn_coin(cl, LANES[cl] + (0.55 if i % 2 == 0 else -0.55), 0.95, -68.0 - i * 1.8)
+
+func _row(cells: Array, gap: float, react: float, coin_mode := "", coin_lane := 1, coin_from := -1, free_lane := -1, power := false) -> Dictionary:
+	var f := free_lane
+	if f < 0:
+		f = coin_lane
+		for l in range(3):
+			if cells[l] == "":
+				f = l
+				break
+	return {cells = cells, gap = gap, react = react, coin_mode = coin_mode,
+		coin_lane = coin_lane, coin_from = coin_lane if coin_from < 0 else coin_from,
+		free = f, power = power}
+
+func _tier() -> int:
+	if distance < 250.0: return 0
+	if distance < 700.0: return 1
+	if distance < 1500.0: return 2
+	return 3
+
+func _near_lane() -> int:
+	return clampi(_plan_free + rng.randi_range(-1, 1), 0, 2)
+
+func _cells_with(free_lane: int, a: String, b: String) -> Array:
+	var c := ["", "", ""]
+	var others := [0, 1, 2]
+	others.erase(free_lane)
+	c[others[0]] = a
+	c[others[1]] = b
+	return c
+
+func _cells_one(lane_i: int, visual: String) -> Array:
+	var c := ["", "", ""]
+	c[lane_i] = visual
+	return c
+
+func _wall(visuals: Array, coin_mode: String) -> Dictionary:
+	return _row(visuals, 20.0, 0.72, coin_mode, _plan_free, _plan_free, _plan_free)
+
+func _jump_wall() -> Dictionary:
+	return _wall([_jump_visual(), _jump_visual(), _jump_visual()], "arc")
+
+func _slide_wall() -> Dictionary:
+	return _wall([_slide_visual(), _slide_visual(), _slide_visual()], "low")
+
+func _pattern_rows(name: String) -> Array:
+	var tier := _tier()
+	match name:
+		"tutorial":
+			return [
+				_row(_cells_one(0, "obra"), 23.0, 0.8, "line", 1),
+				_row(_cells_one(2, "sign"), 23.0, 0.8, "line", 1),
+				_row(_cells_one(0, "car"), 23.0, 0.8, "line", 1),
+				_row(_cells_with(1, "obra", "crate"), 22.0, 0.8, "line", 1),
+				_jump_wall(),
+				_slide_wall(),
+			]
+		"single":
+			var lane_i := _near_lane()
+			var visual := _jump_visual() if rng.randf() < 0.55 else _slide_visual()
+			if tier >= 1 and rng.randf() < 0.3:
+				visual = "car"
+			var free_lane := _plan_free
+			if lane_i == free_lane:
+				free_lane = clampi(lane_i + (1 if lane_i < 2 else -1), 0, 2)
+			return [_row(_cells_one(lane_i, visual), 21.0, 0.68, "line", free_lane, _plan_free, free_lane)]
+		"double_gap":
+			var f := _near_lane()
+			var b := "car" if (tier >= 1 and rng.randf() < 0.55) else _slide_visual()
+			var mode := "stair" if f != _plan_free else "line"
+			return [_row(_cells_with(f, _jump_visual(), b), 19.0, 0.7, mode, f, _plan_free, f)]
+		"jump_wall":
+			return [_jump_wall()]
+		"slide_wall":
+			return [_slide_wall()]
+		"jump_slide":
+			return [_jump_wall(), _slide_wall()]
+		"slide_jump":
+			return [_slide_wall(), _jump_wall()]
+		"double_jump":
+			var second := _jump_wall()
+			second.coin_lane = clampi(_plan_free + (1 if _plan_free < 2 else -1), 0, 2)
+			second.free = second.coin_lane
+			return [_jump_wall(), second]
+		"car_gate":
+			var f := _near_lane()
+			var f2 := clampi(f + (1 if f == 0 else (-1 if f == 2 else (1 if rng.randf() < 0.5 else -1))), 0, 2)
+			return [
+				_row(_cells_with(f, "car", _jump_visual()), 19.0, 0.7, "stair" if f != _plan_free else "line", f, _plan_free, f),
+				_row(_cells_with(f2, _jump_visual(), "car"), 19.0, 0.7, "stair", f2, f, f2),
+			]
+		"zigzag_cars":
+			var s := 0 if _plan_free <= 1 else 2
+			var o := 2 - s
+			var r1 := ["", "", ""]
+			r1[s] = "car"
+			r1[o] = _jump_visual()
+			var r2 := ["", "", ""]
+			r2[1] = "car"
+			r2[s] = _jump_visual()
+			var r3 := ["", "", ""]
+			r3[o] = "car"
+			r3[s] = _jump_visual()
+			return [
+				_row(r1, 19.0, 0.7, "stair" if _plan_free != 1 else "line", 1, _plan_free, 1),
+				_row(r2, 19.0, 0.7, "stair", o, 1, o),
+				_row(r3, 19.0, 0.7, "stair", 1, o, 1),
+			]
+		"mixed_steps":
+			var order := [0, 1, 2] if _plan_free >= 1 else [2, 1, 0]
+			var r1 := ["", "", ""]
+			r1[order[0]] = "car"
+			r1[order[1]] = _jump_visual()
+			var r2 := ["", "", ""]
+			r2[order[0]] = _jump_visual()
+			r2[order[2]] = "car"
+			return [
+				_row(r1, 19.0, 0.7, "stair" if _plan_free != order[2] else "line", order[2], _plan_free, order[2]),
+				_row(r2, 19.0, 0.7, "stair", order[1], order[2], order[1]),
+			]
+		"bus_stop":
+			var options := [0, 1, 2]
+			options.erase(_plan_free)
+			var bus_lane: int = options[rng.randi() % options.size()]
+			var third := 3 - bus_lane - _plan_free
+			var cells := ["", "", ""]
+			cells[bus_lane] = "bus"
+			if tier >= 2 and rng.randf() < 0.7:
+				cells[third] = _jump_visual()
+			return [
+				_row(cells, 20.0, 0.75, "line", _plan_free, _plan_free, _plan_free),
+				_row(_cells_one(bus_lane, _jump_visual()), 20.0, 0.7, "line", _plan_free, _plan_free, _plan_free),
+			]
+		"coin_reward":
+			var target := _near_lane()
+			return [
+				_row(["", "", ""], 17.0, 0.58, "stair" if target != _plan_free else "zig", target, _plan_free, target, _rows_since_power > 10),
+				_row(["", "", ""], 17.0, 0.58, "zig", target, target, target),
+			]
+		"slalom":
+			var f := 2 if _plan_free >= 1 else 0
+			var o := 2 - f
+			return [
+				_row(_cells_with(f, "car", "car"), 19.0, 0.75, "stair" if f != _plan_free else "line", f, _plan_free, f),
+				_row(_cells_with(o, "car", "car"), 19.0, 0.75, "stair", o, f, o),
+				_row(_cells_with(f, "car", "car"), 19.0, 0.75, "stair", f, o, f),
+			]
+		"narrow":
+			var order := [0, 1, 2] if _plan_free >= 1 else [2, 1, 0]
+			var r1 := ["", "", ""]
+			r1[order[0]] = "car"
+			r1[order[1]] = _slide_visual()
+			var r2 := ["", "", ""]
+			r2[order[1]] = _slide_visual()
+			r2[order[2]] = "car"
+			return [
+				_row(r1, 19.0, 0.75, "stair" if _plan_free != order[2] else "line", order[2], _plan_free, order[2]),
+				_row(r2, 19.0, 0.75, "stair", order[0], order[2], order[0]),
+			]
+	return [_jump_wall()]
+
+func _queue_pattern() -> void:
+	_patterns_since_bus += 1
+	_patterns_since_breather += 1
+	if not _tutorial_done:
+		_tutorial_done = true
+		_append_pattern("tutorial")
+		return
+	if _patterns_since_breather >= 5:
+		_patterns_since_breather = 0
+		_append_pattern("coin_reward")
+		return
+	if _pattern_bag.is_empty():
+		match _tier():
+			0: _pattern_bag = ["single", "double_gap", "jump_wall", "slide_wall", "single", "double_gap"]
+			1: _pattern_bag = ["double_gap", "jump_wall", "slide_wall", "zigzag_cars", "car_gate", "jump_slide", "slide_jump", "bus_stop", "single"]
+			2: _pattern_bag = ["double_gap", "zigzag_cars", "car_gate", "jump_slide", "slide_jump", "double_jump", "mixed_steps", "bus_stop", "jump_wall", "slide_wall"]
+			_: _pattern_bag = ["zigzag_cars", "car_gate", "jump_slide", "slide_jump", "double_jump", "mixed_steps", "slalom", "narrow", "bus_stop", "double_gap"]
+		_pattern_bag.shuffle()
+	var name: String = _pattern_bag.pop_back()
+	if name == "bus_stop" and _patterns_since_bus < 6:
+		name = "double_gap"
+	if name == "bus_stop":
+		_patterns_since_bus = 0
+	if name == "coin_reward":
+		_patterns_since_breather = 0
+	_append_pattern(name)
+
+func _append_pattern(name: String) -> void:
+	var rows := _pattern_rows(name)
+	for row in rows:
+		_pattern_queue.append(row)
+		_plan_free = int(row.free)
+
+func _row_action(row: Dictionary) -> String:
+	var kinds := {}
+	for v in row.cells:
+		if v != "":
+			kinds[_collision_kind(v)] = true
+	if kinds.size() == 1 and kinds.has("barrier"):
+		return "jump"
+	if kinds.size() == 1 and kinds.has("block"):
+		return "slide"
+	return "lane"
+
+func _transition_react(cur: Dictionary, nxt: Dictionary) -> float:
+	# Tempo minimo entre cruzar cur e cruzar nxt, pela fisica atual:
+	# pulo dura ~0.89 s no ar, deslize 0.7 s, troca de faixa ~0.2 s.
+	var react := 0.58
+	var a := _row_action(cur)
+	var b := _row_action(nxt)
+	if a == "jump" and b == "slide":
+		react = maxf(react, 1.05)
+	elif a == "slide" and b == "jump":
+		react = maxf(react, 1.0)
+	elif a == "jump" and b == "jump":
+		react = maxf(react, 0.95)
+	elif a == "slide" and b == "slide":
+		react = maxf(react, 0.8)
+	elif b == "jump" or b == "slide":
+		react = maxf(react, 0.75)
+	var delta_free := absi(int(nxt.free) - int(cur.free))
+	if delta_free == 2:
+		react = maxf(react, 1.0)
+	elif delta_free == 1:
+		react = maxf(react, 0.72)
+	return react
+
+func _prog_int(value: Variant, fallback: int, lo: int, hi: int) -> int:
+	if typeof(value) == TYPE_INT or typeof(value) == TYPE_FLOAT:
+		return clampi(int(value), lo, hi)
+	return fallback
+
+func _prog_float(value: Variant, fallback: float, lo: float, hi: float) -> float:
+	if typeof(value) == TYPE_INT or typeof(value) == TYPE_FLOAT:
+		return clampf(float(value), lo, hi)
+	return fallback
+
+func _prog_bool(value: Variant, fallback: bool) -> bool:
+	return value if typeof(value) == TYPE_BOOL else fallback
+
+func _prog_str(value: Variant, fallback: String) -> String:
+	return value if typeof(value) == TYPE_STRING else fallback
+
+func _prog_today_key() -> String:
+	var d := Time.get_date_dict_from_system()
+	return "%04d-%02d-%02d" % [int(d.year), int(d.month), int(d.day)]
+
+func _prog_ensure_daily() -> void:
+	var today := _prog_today_key()
+	if prog_daily_date == today and PROG_DAILY_BASE.has(prog_daily_kind) and prog_daily_target > 0:
+		return
+	prog_daily_date = today
+	var parts := today.split("-")
+	var seed := int(parts[0]) * 10000 + int(parts[1]) * 100 + int(parts[2])
+	var h := int(seed * 2654435761) % 1000003
+	var kinds: Array = PROG_DAILY_BASE.keys()
+	prog_daily_kind = str(kinds[h % kinds.size()])
+	var tier := int(h / kinds.size()) % 3
+	prog_daily_target = int(round(float(PROG_DAILY_BASE[prog_daily_kind]) * (1.0 + 0.5 * float(tier))))
+	prog_daily_reward = 100 + 50 * tier
+	prog_daily_progress = 0.0
+	prog_daily_done = false
+	prog_daily_survive_base = prog_run_seconds
+	prog_dirty = true
+
+func _prog_mission_def() -> Dictionary:
+	var def: Dictionary = PROG_MISSIONS[prog_mission_index % PROG_MISSIONS.size()]
+	var cycle := int(prog_mission_index / PROG_MISSIONS.size())
+	return {
+		kind = str(def.kind),
+		target = int(def.base) + cycle * int(def.step),
+		reward = int(def.reward) + cycle * 10,
+	}
+
+func _prog_goal_label(kind: String, target: int) -> String:
+	match kind:
+		"distancia":
+			return "Corra %dm" % target
+		"moedas":
+			return "Pegue %d moedas" % target
+		"near_miss":
+			return "Passe raspando %dx" % target
+		"poderes":
+			return "Pegue %d poderes" % target
+		"sobreviver":
+			return "Sobreviva %ds numa corrida" % target
+	return "Meta %d" % target
+
+func _prog_mission_text() -> String:
+	var def := _prog_mission_def()
+	return "Missao: %s (%d/%d) · +%d moedas" % [
+		_prog_goal_label(str(def.kind), int(def.target)),
+		mini(int(prog_mission_progress), int(def.target)),
+		int(def.target), int(def.reward)]
+
+func _prog_daily_text() -> String:
+	if prog_daily_done:
+		return "Desafio de hoje: CONCLUIDO (+%d moedas)" % prog_daily_reward
+	return "Desafio de hoje: %s (%d/%d) · +%d moedas" % [
+		_prog_goal_label(prog_daily_kind, prog_daily_target),
+		mini(int(prog_daily_progress), prog_daily_target),
+		prog_daily_target, prog_daily_reward]
+
+func _prog_stats_text() -> String:
+	return "Partidas: %d · Distancia total: %dm · Moedas pegas: %d" % [
+		prog_total_runs, int(prog_total_distance), prog_total_coins]
+
+func _prog_check_completions() -> void:
+	var def := _prog_mission_def()
+	if prog_mission_progress >= float(def.target):
+		bank += int(def.reward)
+		prog_run_rewards.append("Missao completa: %s (+%d moedas)" % [
+			_prog_goal_label(str(def.kind), int(def.target)), int(def.reward)])
+		prog_mission_index += 1
+		prog_mission_progress = 0.0
+		prog_mission_survive_base = prog_run_seconds
+		prog_dirty = true
+		_save()
+	if not prog_daily_done and prog_daily_target > 0 and prog_daily_progress >= float(prog_daily_target):
+		prog_daily_done = true
+		bank += prog_daily_reward
+		prog_run_rewards.append("Desafio diario completo! (+%d moedas)" % prog_daily_reward)
+		prog_dirty = true
+		_save()
+
+func _prog_add_progress(kind: String, amount: float) -> void:
+	if amount <= 0.0:
+		return
+	var def := _prog_mission_def()
+	if str(def.kind) == kind:
+		prog_mission_progress += amount
+		prog_dirty = true
+	if not prog_daily_done and prog_daily_kind == kind:
+		prog_daily_progress += amount
+		prog_dirty = true
+	_prog_check_completions()
+
+func _prog_event(kind: String, amount := 1) -> void:
+	match kind:
+		"moedas":
+			prog_total_coins += amount
+		"near_miss":
+			prog_total_near_miss += amount
+		"poderes":
+			prog_total_powers += amount
+	prog_dirty = true
+	_prog_add_progress(kind, float(amount))
+
+func _prog_tick(delta: float) -> void:
+	if not alive:
+		return
+	prog_run_seconds += delta
+	var delta_d := distance - prog_last_distance
+	if delta_d > 0.0:
+		prog_last_distance = distance
+		prog_total_distance += delta_d
+		prog_dirty = true
+		_prog_add_progress("distancia", delta_d)
+	var def := _prog_mission_def()
+	if str(def.kind) == "sobreviver":
+		var survived := prog_run_seconds - prog_mission_survive_base
+		if survived > prog_mission_progress:
+			prog_mission_progress = survived
+			prog_dirty = true
+	if not prog_daily_done and prog_daily_kind == "sobreviver":
+		var survived_daily := prog_run_seconds - prog_daily_survive_base
+		if survived_daily > prog_daily_progress:
+			prog_daily_progress = survived_daily
+			prog_dirty = true
+	_prog_check_completions()
+	prog_save_timer -= delta
+	if prog_dirty and prog_save_timer <= 0.0:
+		prog_save_timer = 5.0
+		_save()
+
+func _prog_on_start_run() -> void:
+	_prog_ensure_daily()
+	prog_total_runs += 1
+	prog_run_seconds = 0.0
+	prog_last_distance = 0.0
+	prog_coins_banked = 0
+	prog_mission_survive_base = 0.0
+	prog_daily_survive_base = 0.0
+	prog_run_rewards.clear()
+	prog_shop_msg = ""
+	_save()
+
+func _prog_on_die() -> String:
+	_prog_ensure_daily()
+	bank += maxi(coins - prog_coins_banked, 0)
+	prog_coins_banked = coins
+	if int(distance) > best:
+		best = int(distance)
+	_save()
+	var summary := ""
+	for line in prog_run_rewards:
+		summary += line + "\n"
+	summary += _prog_mission_text() + "\n" + _prog_daily_text()
+	return summary
+
+func _prog_upgrade_level(kind: String) -> int:
+	if not PROG_UPGRADES.has(kind):
+		return 0
+	return clampi(int(prog_up.get(kind, 0)), 0, int(PROG_UPGRADES[kind].max_level))
+
+func _prog_power_duration(kind: String) -> float:
+	if not PROG_UPGRADES.has(kind):
+		return 0.0
+	var def: Dictionary = PROG_UPGRADES[kind]
+	return float(def.base) + float(def.per_level) * float(_prog_upgrade_level(kind))
+
+func _prog_upgrade_cost(kind: String) -> int:
+	var level := _prog_upgrade_level(kind)
+	if level >= int(PROG_UPGRADES[kind].max_level):
+		return 0
+	return 60 * (level + 1)
+
+func _prog_buy_upgrade(kind: String) -> void:
+	var def: Dictionary = PROG_UPGRADES[kind]
+	var level := _prog_upgrade_level(kind)
+	if level >= int(def.max_level):
+		prog_shop_msg = "%s ja esta no nivel maximo" % str(def.label)
+	elif bank < _prog_upgrade_cost(kind):
+		prog_shop_msg = "Moedas insuficientes para melhorar %s (custa %d)" % [str(def.label), _prog_upgrade_cost(kind)]
+	else:
+		bank -= _prog_upgrade_cost(kind)
+		prog_up[kind] = level + 1
+		prog_shop_msg = "%s melhorado para o nivel %d (%ds)" % [
+			str(def.label), level + 1, int(_prog_power_duration(kind))]
+		if sfx.has("power"):
+			sfx.power.play()
+		_save()
+	_update_menu_info()
+
+func _prog_refresh_upgrade_buttons() -> void:
+	for kind in prog_upgrade_buttons:
+		var b: Button = prog_upgrade_buttons[kind]
+		var def: Dictionary = PROG_UPGRADES[kind]
+		var level := _prog_upgrade_level(kind)
+		if level >= int(def.max_level):
+			b.text = "%s Nv %d\n%ds MAX" % [str(def.label), level, int(_prog_power_duration(kind))]
+			b.modulate = Color(1, 1, 1)
+		else:
+			var next_duration := float(def.base) + float(def.per_level) * float(level + 1)
+			b.text = "%s Nv %d\n%ds -> %ds · %d" % [
+				str(def.label), level, int(_prog_power_duration(kind)),
+				int(next_duration), _prog_upgrade_cost(kind)]
+			b.modulate = Color(1, 1, 1) if bank >= _prog_upgrade_cost(kind) else Color(0.62, 0.62, 0.68)
+
+func _ui_style(bg: Color, radius := 24, border := Color(0, 0, 0, 0), border_w := 0, pad_x := 0, pad_y := 0) -> StyleBoxFlat:
+	var s := StyleBoxFlat.new()
+	s.bg_color = bg
+	s.corner_radius_top_left = radius
+	s.corner_radius_top_right = radius
+	s.corner_radius_bottom_left = radius
+	s.corner_radius_bottom_right = radius
+	if border_w > 0:
+		s.border_width_left = border_w
+		s.border_width_right = border_w
+		s.border_width_top = border_w
+		s.border_width_bottom = border_w
+		s.border_color = border
+	s.content_margin_left = pad_x
+	s.content_margin_right = pad_x
+	s.content_margin_top = pad_y
+	s.content_margin_bottom = pad_y
+	s.shadow_color = Color(0, 0, 0, 0.35)
+	s.shadow_size = 6
+	s.shadow_offset = Vector2(0, 4)
+	return s
+
+func _ui_paint_button(b: Button, bg: Color, font_color := Color.WHITE, radius := 24, border := Color(1, 1, 1, 0.25), border_w := 2) -> void:
+	b.add_theme_stylebox_override("normal", _ui_style(bg, radius, border, border_w, 18, 10))
+	b.add_theme_stylebox_override("hover", _ui_style(bg.lightened(0.14), radius, border, border_w, 18, 10))
+	b.add_theme_stylebox_override("pressed", _ui_style(bg.darkened(0.16), radius, border, border_w, 18, 10))
+	b.add_theme_stylebox_override("disabled", _ui_style(Color(0.32, 0.34, 0.42, 0.9), radius, Color(1, 1, 1, 0.12), 2, 18, 10))
+	b.add_theme_color_override("font_color", font_color)
+	b.add_theme_color_override("font_hover_color", font_color)
+	b.add_theme_color_override("font_pressed_color", font_color)
+	b.add_theme_color_override("font_disabled_color", Color(0.85, 0.87, 0.92))
+	b.add_theme_color_override("font_outline_color", Color(0.05, 0.07, 0.2, 0.85))
+	b.add_theme_constant_override("outline_size", 6)
+
+func _ui_button(parent: Control, text: String, font_size: int, bg: Color, min_size := Vector2.ZERO, font_color := Color.WHITE) -> Button:
+	var b := Button.new()
+	b.text = text
+	b.custom_minimum_size = min_size
+	b.focus_mode = Control.FOCUS_NONE
+	b.add_theme_font_size_override("font_size", font_size)
+	_ui_paint_button(b, bg, font_color)
+	parent.add_child(b)
+	b.button_down.connect(func() -> void:
+		b.pivot_offset = b.size * 0.5
+		_ui_press_tween(b, Vector2.ONE * 0.95))
+	b.button_up.connect(func() -> void:
+		b.pivot_offset = b.size * 0.5
+		_ui_press_tween(b, Vector2.ONE))
+	return b
+
+func _ui_press_tween(b: Button, target: Vector2) -> void:
+	if b.has_meta("ui_press_tween"):
+		var old := b.get_meta("ui_press_tween") as Tween
+		if old and old.is_valid():
+			old.kill()
+	var tw := create_tween()
+	tw.tween_property(b, "scale", target, 0.12).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	b.set_meta("ui_press_tween", tw)
+
+func _ui_dot(parent: Control, color: Color, size := 30.0, border := Color(1, 1, 1, 0.85)) -> Panel:
+	var d := Panel.new()
+	d.custom_minimum_size = Vector2(size, size)
+	d.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	d.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	d.add_theme_stylebox_override("panel", _ui_style(color, int(size * 0.5), border, 3))
+	parent.add_child(d)
+	return d
+
+func _ui_coin_dot(parent: Control, size := 34.0) -> Panel:
+	var d := _ui_dot(parent, UI_GOLD, size, Color(0.72, 0.48, 0.08))
+	var inner := Panel.new()
+	inner.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	inner.anchor_left = 0.5
+	inner.anchor_right = 0.5
+	inner.anchor_top = 0.5
+	inner.anchor_bottom = 0.5
+	inner.offset_left = -size * 0.22
+	inner.offset_right = size * 0.22
+	inner.offset_top = -size * 0.22
+	inner.offset_bottom = size * 0.22
+	inner.add_theme_stylebox_override("panel", _ui_style(Color(1.0, 0.9, 0.45), int(size * 0.22)))
+	d.add_child(inner)
+	return d
+
+func _ui_pill(parent: Control, bg: Color, pad_x := 16, pad_y := 8) -> PanelContainer:
+	var p := PanelContainer.new()
+	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	p.add_theme_stylebox_override("panel", _ui_style(bg, 32, Color(1, 1, 1, 0.2), 2, pad_x, pad_y))
+	parent.add_child(p)
+	return p
+
+func _ui_num(n: int) -> String:
+	var neg := n < 0
+	var s := str(absi(n))
+	var out := ""
+	while s.length() > 3:
+		out = "." + s.right(3) + out
+		s = s.left(s.length() - 3)
+	return ("-" if neg else "") + s + out
+
+func _build_hud(layer: CanvasLayer) -> void:
+	ui_hud_root = Control.new()
+	ui_hud_root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	ui_hud_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	layer.add_child(ui_hud_root)
+	# Barra superior: moedas | distancia | (espaco) | pontos
+	var top := HBoxContainer.new()
+	top.anchor_right = 1.0
+	top.offset_left = 20
+	top.offset_right = -104
+	top.offset_top = 16
+	top.offset_bottom = 84
+	top.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	top.add_theme_constant_override("separation", 12)
+	ui_hud_root.add_child(top)
+	ui_coin_pill = _ui_pill(top, Color(0.35, 0.24, 0.04, 0.88), 13, 8)
+	var coin_row := HBoxContainer.new()
+	coin_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	coin_row.add_theme_constant_override("separation", 10)
+	ui_coin_pill.add_child(coin_row)
+	_ui_coin_dot(coin_row, 32)
+	ui_coin_label = _label(coin_row, "0", 34, Color(1.0, 0.92, 0.6))
+	var dist_pill := _ui_pill(top, Color(UI_NAVY, 0.85), 13, 8)
+	var dist_row := HBoxContainer.new()
+	dist_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	dist_row.add_theme_constant_override("separation", 10)
+	dist_pill.add_child(dist_row)
+	_ui_dot(dist_row, UI_CYAN, 27)
+	ui_dist_label = _label(dist_row, "0 m", 34)
+	var spacer := Control.new()
+	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	top.add_child(spacer)
+	var pts_pill := _ui_pill(top, Color(0.3, 0.16, 0.52, 0.88), 13, 8)
+	var pts_row := HBoxContainer.new()
+	pts_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	pts_row.add_theme_constant_override("separation", 10)
+	pts_pill.add_child(pts_row)
+	_ui_dot(pts_row, Color(0.78, 0.5, 1.0), 27)
+	hud = _label(pts_row, "0 pts", 34)
+	# Poderes ativos, com barrinha de tempo
+	var powers := VBoxContainer.new()
+	powers.offset_left = 20
+	powers.offset_top = 96
+	powers.offset_right = 290
+	powers.offset_bottom = 420
+	powers.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	powers.add_theme_constant_override("separation", 8)
+	ui_hud_root.add_child(powers)
+	ui_power_chips["magnet"] = _ui_power_chip(powers, "Ímã", Color(0.95, 0.3, 0.42))
+	ui_power_chips["shield"] = _ui_power_chip(powers, "Escudo", Color(0.25, 0.72, 0.98))
+	ui_power_chips["sneakers"] = _ui_power_chip(powers, "Tênis", Color(0.35, 0.88, 0.45))
+	ui_power_chips["multi"] = _ui_power_chip(powers, "Pontos x2", UI_GOLD)
+	# Aviso de novo recorde (aparece so ao cruzar o recorde)
+	ui_record_pill = _ui_pill(ui_hud_root, UI_GOLD, 24, 10)
+	ui_record_pill.anchor_left = 0.5
+	ui_record_pill.anchor_right = 0.5
+	ui_record_pill.offset_left = -180
+	ui_record_pill.offset_right = 180
+	ui_record_pill.offset_top = 326
+	ui_record_pill.offset_bottom = 388
+	_label(ui_record_pill, "NOVO RECORDE!", 36, Color(0.3, 0.18, 0.02))
+	ui_record_pill.visible = false
+	# Dica dos primeiros metros
+	ui_hint_pill = _ui_pill(ui_hud_root, Color(UI_NAVY, 0.78), 22, 10)
+	ui_hint_pill.anchor_left = 0.5
+	ui_hint_pill.anchor_right = 0.5
+	ui_hint_pill.anchor_top = 1.0
+	ui_hint_pill.anchor_bottom = 1.0
+	ui_hint_pill.offset_left = -320
+	ui_hint_pill.offset_right = 320
+	ui_hint_pill.offset_top = -126
+	ui_hint_pill.offset_bottom = -66
+	_label(ui_hint_pill, "Deslize para trocar de pista, pular e deslizar", 25)
+	ui_hint_pill.visible = false
+	ui_hud_root.visible = false
+
+func _ui_power_chip(parent: Control, title: String, color: Color) -> Dictionary:
+	var pill := _ui_pill(parent, Color(UI_NAVY, 0.85), 14, 8)
+	var row := HBoxContainer.new()
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_theme_constant_override("separation", 10)
+	pill.add_child(row)
+	_ui_dot(row, color, 26)
+	var l := _label(row, title, 28)
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	var bar := ProgressBar.new()
+	bar.custom_minimum_size = Vector2(104, 16)
+	bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	bar.min_value = 0.0
+	bar.max_value = 1.0
+	bar.step = 0.01
+	bar.value = 1.0
+	bar.show_percentage = false
+	bar.add_theme_stylebox_override("background", _ui_style(Color(0, 0, 0, 0.45), 8))
+	bar.add_theme_stylebox_override("fill", _ui_style(color, 8))
+	row.add_child(bar)
+	pill.visible = false
+	return {root = pill, label = l, bar = bar, title = title}
+
+func _build_menu(layer: CanvasLayer) -> void:
+	menu = Control.new()
+	menu.set_anchors_preset(Control.PRESET_FULL_RECT)
+	menu.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	layer.add_child(menu)
+	var vbox := VBoxContainer.new()
+	vbox.set_anchors_preset(Control.PRESET_FULL_RECT)
+	vbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	vbox.add_theme_constant_override("separation", 0)
+	menu.add_child(vbox)
+	# Topo: recorde / moedas guardadas + logo
+	var top_margin := MarginContainer.new()
+	top_margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	top_margin.add_theme_constant_override("margin_left", 24)
+	top_margin.add_theme_constant_override("margin_right", 24)
+	top_margin.add_theme_constant_override("margin_top", 16)
+	vbox.add_child(top_margin)
+	ui_logo_box = VBoxContainer.new()
+	ui_logo_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ui_logo_box.add_theme_constant_override("separation", 2)
+	top_margin.add_child(ui_logo_box)
+	var badges := HBoxContainer.new()
+	badges.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ui_logo_box.add_child(badges)
+	var best_pill := _ui_pill(badges, Color(UI_NAVY, 0.78))
+	ui_best_label = _label(best_pill, "Recorde: 0 m", 27)
+	var bspacer := Control.new()
+	bspacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	bspacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	badges.add_child(bspacer)
+	ui_bank_pill = _ui_pill(badges, Color(0.35, 0.24, 0.04, 0.85))
+	var bank_row := HBoxContainer.new()
+	bank_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	bank_row.add_theme_constant_override("separation", 9)
+	ui_bank_pill.add_child(bank_row)
+	_ui_coin_dot(bank_row, 30)
+	ui_bank_label = _label(bank_row, "0", 27, Color(1.0, 0.92, 0.6))
+	var logo_row := HBoxContainer.new()
+	logo_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	logo_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	logo_row.add_theme_constant_override("separation", 0)
+	logo_row.rotation_degrees = -2.5
+	ui_logo_box.add_child(logo_row)
+	var rei := _label(logo_row, "Rei", 92)
+	rei.add_theme_constant_override("outline_size", 16)
+	var dash := _label(logo_row, "Dash", 92, UI_GOLD)
+	dash.add_theme_constant_override("outline_size", 16)
+	_label(ui_logo_box, "Corrida infinita dos personagens do ReiAnix", 28, Color(0.92, 0.96, 1.0))
+	# Vitrine: area livre para o boneco 3D aparecer atras, com placa do nome
+	var showcase := Control.new()
+	showcase.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	showcase.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	vbox.add_child(showcase)
+	var plate := _ui_pill(showcase, Color(UI_NAVY, 0.8), 20, 8)
+	plate.anchor_top = 1.0
+	plate.anchor_bottom = 1.0
+	plate.offset_left = 24
+	plate.offset_right = 304
+	plate.offset_top = -68
+	plate.offset_bottom = -14
+	ui_name_plate = _label(plate, "", 32)
+	# Folha inferior translucida com abas + JOGAR
+	ui_sheet = PanelContainer.new()
+	var sheet_style := _ui_style(Color(0.06, 0.08, 0.22, 0.86), 40, Color(1, 1, 1, 0.18), 2, 24, 20)
+	sheet_style.corner_radius_bottom_left = 0
+	sheet_style.corner_radius_bottom_right = 0
+	sheet_style.border_width_bottom = 0
+	ui_sheet.add_theme_stylebox_override("panel", sheet_style)
+	vbox.add_child(ui_sheet)
+	var sheet_vbox := VBoxContainer.new()
+	sheet_vbox.add_theme_constant_override("separation", 12)
+	ui_sheet.add_child(sheet_vbox)
+	var tabs := HBoxContainer.new()
+	tabs.add_theme_constant_override("separation", 10)
+	sheet_vbox.add_child(tabs)
+	for t in ["Personagens", "Missões", "Loja"]:
+		var idx := ui_tab_buttons.size()
+		var tb := _ui_button(tabs, t, 30, UI_NAVY, Vector2(0, 58))
+		tb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		tb.pressed.connect(func() -> void: _show_tab(idx))
+		ui_tab_buttons.append(tb)
+	var content := Control.new()
+	content.custom_minimum_size = Vector2(0, 388)
+	content.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	sheet_vbox.add_child(content)
+	_build_char_page(content)
+	_build_missions_page(content)
+	_build_shop_page(content)
+	var play := _ui_button(sheet_vbox, "JOGAR", 54, UI_GREEN, Vector2(0, 96))
+	play.pressed.connect(_start_run)
+	_show_tab(0)
+	menu.visibility_changed.connect(_on_menu_visibility_changed)
+	_on_menu_shown()
+
+func _build_char_page(content: Control) -> void:
+	var page := CenterContainer.new()
+	page.set_anchors_preset(Control.PRESET_FULL_RECT)
+	page.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	content.add_child(page)
+	ui_tab_pages.append(page)
+	var grid := GridContainer.new()
+	grid.columns = 3
+	grid.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	grid.add_theme_constant_override("h_separation", 12)
+	grid.add_theme_constant_override("v_separation", 12)
+	page.add_child(grid)
+	for i in range(CHARACTERS.size()):
+		var idx := i
+		var c: Dictionary = CHARACTERS[i]
+		var cell := VBoxContainer.new()
+		cell.custom_minimum_size = Vector2(204, 0)
+		cell.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		cell.add_theme_constant_override("separation", 4)
+		grid.add_child(cell)
+		var b := Button.new()
+		b.custom_minimum_size = Vector2(144, 144)
+		b.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		b.focus_mode = Control.FOCUS_NONE
+		b.icon = load("res://assets/%s.png" % c.file)
+		b.expand_icon = true
+		b.pressed.connect(func() -> void: _on_char_pressed(idx))
+		b.button_down.connect(func() -> void:
+			b.pivot_offset = b.size * 0.5
+			_ui_press_tween(b, Vector2.ONE * 0.94))
+		b.button_up.connect(func() -> void:
+			b.pivot_offset = b.size * 0.5
+			_ui_press_tween(b, Vector2.ONE))
+		cell.add_child(b)
+		char_buttons.append(b)
+		var status := _label(b, "", 19)
+		status.anchor_top = 1.0
+		status.anchor_bottom = 1.0
+		status.anchor_right = 1.0
+		status.offset_left = 8
+		status.offset_right = -8
+		status.offset_top = -42
+		status.offset_bottom = -8
+		status.add_theme_constant_override("outline_size", 0)
+		ui_char_status.append(status)
+		ui_char_names.append(_label(cell, c.name, 30))
+
+func _build_missions_page(content: Control) -> void:
+	var page := VBoxContainer.new()
+	page.set_anchors_preset(Control.PRESET_FULL_RECT)
+	page.offset_left = 6
+	page.offset_right = -6
+	page.offset_top = 6
+	page.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	page.add_theme_constant_override("separation", 12)
+	content.add_child(page)
+	ui_tab_pages.append(page)
+	menu_info = _label(page, "", 25, Color(0.88, 0.92, 1.0))
+	menu_info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	for k in range(3):
+		var row := VBoxContainer.new()
+		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		row.add_theme_constant_override("separation", 5)
+		page.add_child(row)
+		var l := _label(row, "", 27)
+		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+		ui_mission_labels.append(l)
+		var bar := ProgressBar.new()
+		bar.custom_minimum_size = Vector2(0, 20)
+		bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		bar.min_value = 0.0
+		bar.max_value = 1.0
+		bar.step = 0.01
+		bar.show_percentage = false
+		bar.add_theme_stylebox_override("background", _ui_style(Color(0, 0, 0, 0.45), 11))
+		bar.add_theme_stylebox_override("fill", _ui_style(UI_GREEN, 11))
+		row.add_child(bar)
+		ui_mission_bars.append(bar)
+
+func _build_shop_page(content: Control) -> void:
+	var page := VBoxContainer.new()
+	page.set_anchors_preset(Control.PRESET_FULL_RECT)
+	page.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	page.add_theme_constant_override("separation", 5)
+	content.add_child(page)
+	ui_tab_pages.append(page)
+	for i in range(CHARACTERS.size()):
+		var idx := i
+		var c: Dictionary = CHARACTERS[i]
+		var row_panel := PanelContainer.new()
+		row_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		row_panel.add_theme_stylebox_override("panel", _ui_style(Color(1, 1, 1, 0.07), 18, Color(1, 1, 1, 0.1), 1, 14, 4))
+		page.add_child(row_panel)
+		var row := HBoxContainer.new()
+		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		row.add_theme_constant_override("separation", 12)
+		row_panel.add_child(row)
+		_ui_dot(row, c.color, 30)
+		var name_l := _label(row, c.name, 29)
+		name_l.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+		name_l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var status := _label(row, "", 24, Color(0.82, 0.87, 1.0))
+		status.custom_minimum_size = Vector2(140, 0)
+		ui_shop_status.append(status)
+		var buy := _ui_button(row, "Comprar", 24, UI_ORANGE, Vector2(168, 44))
+		buy.pressed.connect(func() -> void: _on_char_pressed(idx))
+		ui_shop_buttons.append(buy)
+
+func _build_gameover(layer: CanvasLayer) -> void:
+	gameover = Control.new()
+	gameover.set_anchors_preset(Control.PRESET_FULL_RECT)
+	gameover.visible = false
+	layer.add_child(gameover)
+	var dim := ColorRect.new()
+	dim.color = Color(0.04, 0.06, 0.16, 0.55)
+	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	gameover.add_child(dim)
+	var center := CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	gameover.add_child(center)
+	ui_gameover_panel = _panel(center)
+	ui_gameover_panel.custom_minimum_size = Vector2(580, 0)
+	var gvbox := VBoxContainer.new()
+	gvbox.add_theme_constant_override("separation", 16)
+	ui_gameover_panel.add_child(gvbox)
+	ui_new_record_badge = _ui_pill(gvbox, UI_GOLD, 22, 8)
+	ui_new_record_badge.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_label(ui_new_record_badge, "NOVO RECORDE", 28, Color(0.3, 0.18, 0.02))
+	ui_new_record_badge.visible = false
+	ui_gameover_title = _label(gvbox, "Fim de jogo!", 62, Color(1.0, 0.72, 0.42))
+	gameover_label = _label(gvbox, "", 37)
+	gameover_label.add_theme_constant_override("line_spacing", 8)
+	var again := _ui_button(gvbox, "JOGAR DE NOVO", 44, UI_GREEN, Vector2(0, 92))
+	again.pressed.connect(_start_run)
+	ui_revive_btn = _ui_button(gvbox, "REVIVER (1x)", 38, UI_ORANGE, Vector2(0, 80))
+	ui_revive_btn.pressed.connect(_on_revive_pressed)
+	var back := _ui_button(gvbox, "Personagens", 36, UI_BLUE, Vector2(0, 72))
+	back.pressed.connect(func() -> void:
+		gameover.visible = false
+		started = false
+		menu.visible = true)
+	gameover.visibility_changed.connect(_on_gameover_visibility_changed)
+
+func _build_pause_overlay(layer: CanvasLayer) -> void:
+	ui_pause_overlay = Control.new()
+	ui_pause_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+	ui_pause_overlay.visible = false
+	layer.add_child(ui_pause_overlay)
+	var dim := ColorRect.new()
+	dim.color = Color(0.04, 0.06, 0.16, 0.55)
+	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	ui_pause_overlay.add_child(dim)
+	var center := CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ui_pause_overlay.add_child(center)
+	ui_pause_panel = _panel(center)
+	ui_pause_panel.custom_minimum_size = Vector2(520, 0)
+	var pvbox := VBoxContainer.new()
+	pvbox.add_theme_constant_override("separation", 16)
+	ui_pause_panel.add_child(pvbox)
+	_label(pvbox, "Pausado", 58, UI_CYAN)
+	_label(pvbox, "Respire. A corrida espera por você.", 27, Color(0.88, 0.92, 1.0))
+	var resume := _ui_button(pvbox, "CONTINUAR", 42, UI_GREEN, Vector2(0, 88))
+	resume.pressed.connect(_on_pause_pressed)
+	var to_menu := _ui_button(pvbox, "Menu principal", 36, UI_BLUE, Vector2(0, 76))
+	to_menu.pressed.connect(func() -> void:
+		paused = false
+		alive = false
+		started = false
+		pause_btn.visible = false
+		ui_pause_overlay.visible = false
+		menu.visible = true)
+
+func _show_tab(idx: int) -> void:
+	for i in range(ui_tab_pages.size()):
+		var page: Control = ui_tab_pages[i]
+		page.visible = i == idx
+		_ui_paint_button(ui_tab_buttons[i], UI_ORANGE if i == idx else Color(0.16, 0.2, 0.42, 0.9))
+	if idx < ui_tab_pages.size():
+		var page: Control = ui_tab_pages[idx]
+		page.modulate.a = 0.25
+		if ui_tab_tween and ui_tab_tween.is_valid():
+			ui_tab_tween.kill()
+		ui_tab_tween = create_tween()
+		ui_tab_tween.tween_property(page, "modulate:a", 1.0, 0.18)
+
+func _on_char_pressed(i: int) -> void:
+	var price := i * 100
+	if unlocked[i]:
+		character = i
+		_apply_character()
+		_update_menu_info()
+		if sfx.has("coin"):
+			sfx.coin.play()
+	elif bank >= price:
+		bank -= price
+		unlocked[i] = true
+		character = i
+		_save()
+		_apply_character()
+		_update_menu_info()
+		if sfx.has("power"):
+			sfx.power.play()
+		_ui_pulse(ui_bank_pill)
+	else:
+		_update_menu_info()
+		ui_name_plate.add_theme_font_size_override("font_size", 25)
+		ui_name_plate.text = "Faltam %s moedas" % _ui_num(price - bank)
+		_ui_pulse(ui_bank_pill, Color(1.0, 0.5, 0.5))
+
+func _ui_pulse(c: Control, flash := Color.WHITE) -> void:
+	if not c:
+		return
+	c.pivot_offset = c.size * 0.5
+	c.modulate = flash
+	var tw := create_tween()
+	tw.set_parallel(true)
+	tw.tween_property(c, "scale", Vector2.ONE * 1.14, 0.1)
+	tw.tween_property(c, "modulate", Color.WHITE, 0.3)
+	tw.chain().tween_property(c, "scale", Vector2.ONE, 0.16).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+
+func _refresh_char_cards() -> void:
+	if ui_char_status.size() != CHARACTERS.size():
+		return
+	for i in range(CHARACTERS.size()):
+		var c: Dictionary = CHARACTERS[i]
+		var b: Button = char_buttons[i]
+		var status: Label = ui_char_status[i]
+		var name_l: Label = ui_char_names[i]
+		var shop_status: Label = ui_shop_status[i]
+		var shop_btn: Button = ui_shop_buttons[i]
+		var price := i * 100
+		var selected := i == character
+		var bg := Color(UI_NAVY, 0.95)
+		var border: Color = c.color
+		var border_w := 3
+		if selected:
+			bg = Color(c.color).darkened(0.25)
+			border = UI_GOLD
+			border_w = 5
+		elif not unlocked[i]:
+			bg = Color(0.1, 0.11, 0.2, 0.95)
+			border = Color(0.45, 0.48, 0.58)
+			border_w = 2
+		# Moldura do cartao (o icone entra com margem para a borda aparecer)
+		var normal := _ui_style(bg, 26, border, border_w, 7, 7)
+		var hover := _ui_style(bg.lightened(0.14), 26, border, border_w, 7, 7)
+		var pressed := _ui_style(bg.darkened(0.16), 26, border, border_w, 7, 7)
+		b.add_theme_stylebox_override("normal", normal)
+		b.add_theme_stylebox_override("hover", hover)
+		b.add_theme_stylebox_override("pressed", pressed)
+		b.modulate = Color.WHITE if selected else (Color(0.86, 0.86, 0.9) if unlocked[i] else Color(0.52, 0.54, 0.62))
+		name_l.add_theme_color_override("font_color", UI_GOLD if selected else (Color.WHITE if unlocked[i] else Color(0.62, 0.66, 0.78)))
+		var pill_bg := Color(UI_NAVY, 0.92)
+		var pill_font := Color.WHITE
+		if selected:
+			status.text = "SELECIONADO"
+			pill_bg = UI_GREEN
+			shop_status.text = "Selecionado"
+			shop_btn.text = "Selecionado"
+			shop_btn.disabled = true
+		elif unlocked[i]:
+			status.text = "LIBERADO"
+			shop_status.text = "Liberado"
+			shop_btn.text = "Selecionar"
+			shop_btn.disabled = false
+			_ui_paint_button(shop_btn, UI_BLUE)
+		elif bank >= price:
+			status.text = "COMPRAR · %s" % _ui_num(price)
+			pill_bg = UI_GOLD
+			pill_font = Color(0.3, 0.18, 0.02)
+			shop_status.text = "%s moedas" % _ui_num(price)
+			shop_btn.text = "Comprar"
+			shop_btn.disabled = false
+			_ui_paint_button(shop_btn, UI_ORANGE)
+		else:
+			status.text = "%s MOEDAS" % _ui_num(price)
+			pill_bg = Color(0.42, 0.14, 0.18, 0.95)
+			shop_status.text = "%s moedas" % _ui_num(price)
+			shop_btn.text = "Comprar"
+			shop_btn.disabled = false
+			_ui_paint_button(shop_btn, Color(0.45, 0.3, 0.34))
+		status.add_theme_color_override("font_color", pill_font)
+		status.add_theme_stylebox_override("normal", _ui_style(pill_bg, 13, Color(1, 1, 1, 0.25), 1, 8, 3))
+	if ui_name_plate:
+		ui_name_plate.add_theme_font_size_override("font_size", 32)
+		ui_name_plate.text = CHARACTERS[character].name
+
+func _ui_update_chip(kind: String, t: float, max_t: float, fixed_text := "") -> void:
+	if not ui_power_chips.has(kind):
+		return
+	var chip: Dictionary = ui_power_chips[kind]
+	var root: Control = chip.root
+	root.visible = t > 0.0
+	if root.visible:
+		(chip.label as Label).text = fixed_text if fixed_text != "" else "%s %ds" % [chip.title, int(ceil(t))]
+		(chip.bar as ProgressBar).value = clampf(t / max_t, 0.0, 1.0)
+
+func _on_pause_pressed() -> void:
+	paused = not paused
+	pause_btn.text = ">" if paused else "II"
+	ui_pause_overlay.visible = paused
+	if paused:
+		ui_pause_overlay.modulate.a = 0.0
+		var tw := create_tween()
+		tw.tween_property(ui_pause_overlay, "modulate:a", 1.0, 0.18)
+
+func _on_revive_pressed() -> void:
+	if revived:
+		return
+	revived = true
+	_fx_time_reset()
+	alive = true
+	invuln_t = 2.5
+	speed = 15.0
+	gameover.visible = false
+	pause_btn.visible = true
+	if ui_hud_root:
+		ui_hud_root.visible = true
+	chaser_t = 3.0
+	chaser.visible = true
+	if not music_player.playing:
+		music_player.play()
+
+func _on_menu_visibility_changed() -> void:
+	if menu.visible:
+		_on_menu_shown()
+
+func _on_menu_shown() -> void:
+	# Vitrine: boneco de frente para a camera, um pouco atras, acima da folha.
+	# _start_run() ja reseta posicao/rotacao/escala, entao a corrida nao herda a pose.
+	if player:
+		player.position = Vector3(0, 0, -6.0)
+		player.rotation = Vector3(0, PI, 0)
+		player.scale = Vector3.ONE * 1.45
+	run_time = 0.0
+	for item in items:
+		item.node.queue_free()
+	items.clear()
+	if chaser:
+		chaser.visible = false
+	if ui_hud_root:
+		ui_hud_root.visible = false
+	if hud:
+		hud.visible = false
+	if ui_pause_overlay:
+		ui_pause_overlay.visible = false
+	_update_menu_info()
+	ui_sheet.modulate.a = 0.0
+	ui_sheet.scale = Vector2(1.0, 0.94)
+	ui_logo_box.modulate.a = 0.0
+	ui_logo_box.scale = Vector2.ONE * 0.85
+	call_deferred("_animate_menu_in")
+
+func _animate_menu_in() -> void:
+	if not menu.visible:
+		ui_sheet.modulate.a = 1.0
+		ui_sheet.scale = Vector2.ONE
+		ui_logo_box.modulate.a = 1.0
+		ui_logo_box.scale = Vector2.ONE
+		return
+	ui_sheet.pivot_offset = Vector2(ui_sheet.size.x * 0.5, ui_sheet.size.y)
+	ui_logo_box.pivot_offset = ui_logo_box.size * 0.5
+	if ui_menu_tween and ui_menu_tween.is_valid():
+		ui_menu_tween.kill()
+	ui_menu_tween = create_tween()
+	ui_menu_tween.set_parallel(true)
+	ui_menu_tween.tween_property(ui_sheet, "modulate:a", 1.0, 0.32)
+	ui_menu_tween.tween_property(ui_sheet, "scale", Vector2.ONE, 0.38).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	ui_menu_tween.tween_property(ui_logo_box, "modulate:a", 1.0, 0.3)
+	ui_menu_tween.tween_property(ui_logo_box, "scale", Vector2.ONE, 0.45).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+
+func _on_gameover_visibility_changed() -> void:
+	if not gameover.visible:
+		return
+	if ui_hud_root:
+		ui_hud_root.visible = false
+	if ui_pause_overlay:
+		ui_pause_overlay.visible = false
+	var is_new_record := int(distance) > 0 and int(distance) > ui_best_before_run
+	ui_new_record_badge.visible = is_new_record
+	ui_gameover_title.text = "Novo recorde!" if is_new_record else "Fim de jogo!"
+	ui_gameover_title.add_theme_color_override("font_color", UI_GOLD if is_new_record else Color(1.0, 0.72, 0.42))
+	# Reescreve o texto que _die() colocou, agora com pontos e numeros formatados.
+	gameover_label.text = "%s correu %s m\nMoedas: %s    Pontos: %s\nRecorde: %s m" % [
+		CHARACTERS[character].name, _ui_num(int(distance)), _ui_num(coins), _ui_num(int(score)), _ui_num(best)]
+	ui_revive_btn.disabled = revived
+	ui_revive_btn.text = "REVIVER (usado)" if revived else "REVIVER (1x)"
+	ui_gameover_panel.modulate.a = 0.0
+	ui_gameover_panel.scale = Vector2.ONE * 0.85
+	call_deferred("_animate_gameover_in")
+
+func _animate_gameover_in() -> void:
+	if not gameover.visible:
+		ui_gameover_panel.modulate.a = 1.0
+		ui_gameover_panel.scale = Vector2.ONE
+		return
+	ui_gameover_panel.pivot_offset = ui_gameover_panel.size * 0.5
+	if ui_gameover_tween and ui_gameover_tween.is_valid():
+		ui_gameover_tween.kill()
+	ui_gameover_tween = create_tween()
+	ui_gameover_tween.set_parallel(true)
+	ui_gameover_tween.tween_property(ui_gameover_panel, "modulate:a", 1.0, 0.25)
+	ui_gameover_tween.tween_property(ui_gameover_panel, "scale", Vector2.ONE, 0.4).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+
+func _build_fx() -> void:
+	# Camada 2D: linhas de velocidade + flash (acima do HUD, sem capturar toque)
+	fx_layer = CanvasLayer.new()
+	fx_layer.layer = 4
+	add_child(fx_layer)
+	for i in range(18):
+		var line := Line2D.new()
+		line.width = 4.0
+		line.begin_cap_mode = Line2D.LINE_CAP_ROUND
+		line.end_cap_mode = Line2D.LINE_CAP_ROUND
+		line.default_color = Color(1, 1, 1, 0)
+		line.add_point(Vector2.ZERO)
+		line.add_point(Vector2.ZERO)
+		line.visible = false
+		fx_layer.add_child(line)
+		speed_line_data.append({
+			node = line,
+			angle = TAU * float(i) / 18.0 + sin(float(i) * 2.7) * 0.12,
+			phase = fmod(float(i) * 0.37, 1.0),
+			rate = 0.85 + 0.3 * absf(sin(float(i) * 1.9)),
+		})
+	flash_rect = ColorRect.new()
+	flash_rect.set_anchors_preset(Control.PRESET_FULL_RECT)
+	flash_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	flash_rect.color = Color(1, 1, 1, 0)
+	fx_layer.add_child(flash_rect)
+	# Fantasmas (rastro ao trocar de faixa/pular): capsula translucida na cor do personagem
+	var ghost_mesh := CapsuleMesh.new()
+	ghost_mesh.radius = 0.4
+	ghost_mesh.height = 1.7
+	ghost_mesh.radial_segments = 12
+	ghost_mesh.rings = 4
+	for i in range(8):
+		var gm := StandardMaterial3D.new()
+		gm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		gm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		gm.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+		gm.albedo_color = Color(1, 1, 1, 0)
+		var g := MeshInstance3D.new()
+		g.mesh = ghost_mesh
+		g.material_override = gm
+		g.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		g.visible = false
+		add_child(g)
+		ghost_pool.append({node = g, mat = gm, t = 0.0})
+	# Emissores one-shot reutilizaveis
+	for i in range(4):
+		spark_pool.append(_fx_emitter(10, 0.38, 2.6, 0.045, -3.5, Vector3(0, 1, 0), 180.0))
+	for i in range(2):
+		burst_pool.append(_fx_emitter(28, 0.55, 4.2, 0.06, -2.0, Vector3(0, 1, 0), 180.0))
+	for i in range(2):
+		dust_burst_pool.append(_fx_emitter(16, 0.5, 1.9, 0.09, 0.8, Vector3(0, 0.3, 1), 55.0))
+	# Aneis de poder
+	var ring_mesh := TorusMesh.new()
+	ring_mesh.inner_radius = 0.42
+	ring_mesh.outer_radius = 0.5
+	ring_mesh.rings = 28
+	ring_mesh.ring_segments = 6
+	for i in range(2):
+		var rm := StandardMaterial3D.new()
+		rm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		rm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		rm.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+		rm.albedo_color = Color(1, 1, 1, 0)
+		var r := MeshInstance3D.new()
+		r.mesh = ring_mesh
+		r.material_override = rm
+		r.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		r.rotation_degrees = Vector3(90, 0, 0) # anel de frente para a camera
+		r.visible = false
+		add_child(r)
+		ring_pool.append({node = r, mat = rm, t = 0.0})
+	# Sombra de contato (blob macio que encolhe/desbota com a altura do pulo)
+	var grad := Gradient.new()
+	grad.set_color(0, Color(0, 0, 0, 0.5))
+	grad.set_color(1, Color(0, 0, 0, 0))
+	var grad_tex := GradientTexture2D.new()
+	grad_tex.width = 128
+	grad_tex.height = 128
+	grad_tex.fill = GradientTexture2D.FILL_RADIAL
+	grad_tex.fill_from = Vector2(0.5, 0.5)
+	grad_tex.fill_to = Vector2(1.0, 0.5)
+	grad_tex.gradient = grad
+	contact_mat = StandardMaterial3D.new()
+	contact_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	contact_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	contact_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	contact_mat.albedo_texture = grad_tex
+	contact_mat.albedo_color = Color(0, 0, 0, 0.65)
+	var quad := QuadMesh.new()
+	quad.size = Vector2(1.35, 1.35)
+	contact_shadow = MeshInstance3D.new()
+	contact_shadow.mesh = quad
+	contact_shadow.material_override = contact_mat
+	contact_shadow.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	contact_shadow.rotation_degrees = Vector3(-90, 0, 0)
+	contact_shadow.position = Vector3(0, 0.035, 0.05)
+	add_child(contact_shadow)
+
+func _fx_emitter(amount: int, lifetime: float, vel: float, size: float, gravity_y: float,
+		dir: Vector3, spread: float) -> Dictionary:
+	var p := GPUParticles3D.new()
+	p.amount = amount
+	p.lifetime = lifetime
+	p.one_shot = true
+	p.explosiveness = 0.92
+	p.local_coords = false # particulas ficam no mundo, nao seguem o emissor
+	p.emitting = false
+	p.visibility_aabb = AABB(Vector3(-3, -3, -3), Vector3(6, 6, 6)) # sem sumir por culling
+	var pm := ParticleProcessMaterial.new()
+	pm.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_SPHERE
+	pm.emission_sphere_radius = 0.12
+	pm.direction = dir
+	pm.spread = spread
+	pm.initial_velocity_min = vel * 0.45
+	pm.initial_velocity_max = vel
+	pm.gravity = Vector3(0, gravity_y, 0)
+	pm.damping_min = 1.5
+	pm.damping_max = 3.0
+	pm.scale_min = 0.7
+	pm.scale_max = 1.3
+	var fade := Gradient.new()
+	fade.set_color(0, Color(1, 1, 1, 1))
+	fade.set_color(1, Color(1, 1, 1, 0))
+	var fade_tex := GradientTexture1D.new()
+	fade_tex.gradient = fade
+	pm.color_ramp = fade_tex # desbota no fim da vida (multiplica pm.color)
+	p.process_material = pm
+	var mesh := SphereMesh.new()
+	mesh.radius = size
+	mesh.height = size * 2.0
+	mesh.radial_segments = 8
+	mesh.rings = 6
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.vertex_color_use_as_albedo = true # usa pm.color x color_ramp
+	m.albedo_color = Color.WHITE
+	mesh.material = m
+	p.draw_pass_1 = mesh
+	add_child(p)
+	return {node = p, pm = pm}
+
+func _fx_fire(pool: Array, index: int, pos: Vector3, color: Color, ratio := 1.0) -> void:
+	var e: Dictionary = pool[index % pool.size()]
+	e.pm.color = color
+	e.node.amount_ratio = ratio
+	e.node.global_position = pos
+	e.node.restart()
+
+func _fx_spark(pos: Vector3) -> void: # moeda
+	_fx_fire(spark_pool, spark_i, pos, Color(1.0, 0.84, 0.2))
+	spark_i += 1
+
+func _fx_power(pos: Vector3, kind: String) -> void: # poder: explosao + anel + flash leve
+	var c: Color = FX_POWER_COLORS[kind]
+	_fx_fire(burst_pool, burst_i, pos, c)
+	burst_i += 1
+	var r: Dictionary = ring_pool[ring_i % ring_pool.size()]
+	ring_i += 1
+	r["t"] = 0.35
+	r.node.global_position = player.position + Vector3(0, 1.0, 0)
+	r.node.scale = Vector3.ONE
+	r.mat.albedo_color = Color(c, 0.55)
+	r.node.visible = true
+	_fx_flash(c, 0.2)
+
+func _fx_dust(pos: Vector3, ratio := 1.0) -> void: # pouso/pulo/deslize
+	_fx_fire(dust_burst_pool, dust_burst_i, pos, Color(1, 0.95, 0.88, 0.85), ratio)
+	dust_burst_i += 1
+
+func _fx_flash(color: Color, alpha: float) -> void:
+	flash_color = color
+	flash_a = maxf(flash_a, alpha)
+
+func _fx_ghost() -> void:
+	var g: Dictionary = ghost_pool[ghost_i % ghost_pool.size()]
+	ghost_i += 1
+	g["t"] = 0.28
+	g.node.global_position = player.position + Vector3(0, 0.95, 0.1)
+	g.node.rotation = Vector3(0, 0, player.rotation.z)
+	g.node.scale = Vector3(1.0, player.scale.y, 1.0)
+	var c: Color = CHARACTERS[character].color
+	g.mat.albedo_color = Color(c.lightened(0.25), 0.32)
+	g.node.visible = true
+
+func _fx_slowmo(scale: float, hold: float) -> void:
+	if slowmo_cd > 0.0 or not alive:
+		return
+	Engine.time_scale = scale
+	slowmo_t = hold
+	slowmo_cd = 1.1
+
+func _fx_near_miss() -> void:
+	_fx_slowmo(0.38, 0.26)
+	fov_kick = 5.0
+	Input.vibrate_handheld(25)
+	sfx.slide.pitch_scale = 1.7 # whoosh reaproveitando o slide (reset em _slide)
+	sfx.slide.play()
+
+func _fx_hitstop() -> void: # impacto do tropeco: congela um instante e volta
+	Engine.time_scale = 0.15
+	slowmo_t = 0.07
+	slowmo_cd = maxf(slowmo_cd, 0.5)
+
+func _fx_time_reset() -> void:
+	Engine.time_scale = 1.0
+	slowmo_t = 0.0
+	if music_player:
+		music_player.pitch_scale = 1.0
+
+func _fx_reset_all() -> void: # chamar em _start_run
+	_fx_time_reset()
+	flash_a = 0.0
+	fov_kick = 0.0
+	land_squash = 0.0
+	for g in ghost_pool:
+		g["t"] = 0.0
+		g.node.visible = false
+	for r in ring_pool:
+		r["t"] = 0.0
+		r.node.visible = false
+
+func _fx_update(real_delta: float) -> void:
+	# Flash de tela
+	if flash_a > 0.0:
+		flash_a = move_toward(flash_a, 0.0, real_delta * 1.6)
+		flash_rect.color = Color(flash_color, flash_a)
+	fov_kick = move_toward(fov_kick, 0.0, real_delta * 14.0)
+	land_squash = move_toward(land_squash, 0.0, real_delta * 0.9)
+	if music_player:
+		music_player.pitch_scale = 0.75 + 0.25 * Engine.time_scale
+	# Linhas de velocidade nas bordas (intensidade pela velocidade + empurrao do near-miss)
+	var intensity := 0.0
+	if alive:
+		intensity = maxf(clampf((speed - 19.0) / 17.0, 0.0, 1.0), fov_kick / 8.0)
+	if intensity > 0.02:
+		var size := get_viewport().get_visible_rect().size
+		var center := Vector2(size.x * 0.5, size.y * 0.45)
+		var half_diag := size.length() * 0.5
+		for d in speed_line_data:
+			d["phase"] = fmod(d.phase + real_delta * (0.9 + intensity * 1.6) * d.rate, 1.0)
+			var dir := Vector2(cos(d.angle), sin(d.angle))
+			var r0 := lerpf(0.52, 1.08, d.phase) * half_diag
+			var len := (60.0 + 220.0 * intensity) * (0.6 + 0.4 * absf(sin(d.angle * 3.0)))
+			var p0 := center + Vector2(dir.x * r0 * 0.72, dir.y * r0)
+			var p1 := center + Vector2(dir.x * (r0 + len) * 0.72, dir.y * (r0 + len))
+			d.node.set_point_position(0, p0)
+			d.node.set_point_position(1, p1)
+			d.node.width = 3.0 + 3.0 * intensity
+			d.node.default_color = Color(1, 1, 1, sin(d.phase * PI) * 0.45 * intensity)
+			d.node.visible = true
+		fx_lines_visible = true
+	elif fx_lines_visible:
+		for d in speed_line_data:
+			d.node.visible = false
+		fx_lines_visible = false
+	# Rastro: fantasma a cada 45ms trocando de faixa ou no ar
+	ghost_timer -= real_delta
+	if alive and ghost_timer <= 0.0 and (absf(LANES[lane] - player.position.x) > 0.35
+			or player.position.y > 0.3):
+		_fx_ghost()
+		ghost_timer = 0.045
+	for g in ghost_pool:
+		if g.t > 0.0:
+			g["t"] = g.t - real_delta
+			if g.t <= 0.0:
+				g.node.visible = false
+			else:
+				var c: Color = g.mat.albedo_color
+				c.a = 0.32 * (g.t / 0.28)
+				g.mat.albedo_color = c
+	# Aneis de poder expandindo
+	for r in ring_pool:
+		if r.t > 0.0:
+			r["t"] = r.t - real_delta
+			if r.t <= 0.0:
+				r.node.visible = false
+			else:
+				var k: float = 1.0 - r.t / 0.35
+				r.node.scale = Vector3.ONE * lerpf(1.0, 2.6, k)
+				var c: Color = r.mat.albedo_color
+				c.a = 0.55 * (1.0 - k)
+				r.mat.albedo_color = c
+	# Sombra de contato acompanha X/Z, encolhe e desbota com a altura
+	contact_shadow.position.x = player.position.x
+	contact_shadow.position.z = player.position.z + 0.05
+	var h := clampf(player.position.y / 3.2, 0.0, 0.65)
+	var s := lerpf(1.15, 0.5, h / 0.65)
+	# quad deitado (rotacao x=-90): escala local Y vira o eixo Z do mundo
+	contact_shadow.scale = Vector3(s * (1.25 if sliding > 0.0 else 1.0),
+		s * (0.85 if sliding > 0.0 else 1.0), 1.0)
+	contact_mat.albedo_color.a = 0.65 * (1.0 - h)
+	# Poeira continua: forte deslizando, leve correndo, desligada no ar/morto
+	if dust_ref:
+		if not alive or player.position.y > 0.12:
+			dust_ref.amount_ratio = 0.0
+		elif sliding > 0.0:
+			dust_ref.amount_ratio = 1.0
+		else:
+			dust_ref.amount_ratio = 0.38
