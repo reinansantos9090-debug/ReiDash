@@ -60,6 +60,13 @@ func _mat(color: Color, emission := 0.0) -> StandardMaterial3D:
 		m.emission_energy_multiplier = emission
 	return m
 
+func _tex_mat(path: String, uv := Vector3(1, 1, 1)) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_texture = load(path)
+	m.uv1_scale = uv
+	m.roughness = 0.8
+	return m
+
 func _box(parent: Node3D, size: Vector3, pos: Vector3, color: Color, emission := 0.0) -> MeshInstance3D:
 	var mesh := BoxMesh.new()
 	mesh.size = size
@@ -133,13 +140,13 @@ func _build_environment() -> void:
 	e.background_mode = Environment.BG_SKY
 	e.sky = sky
 	e.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	e.ambient_light_energy = 0.42
+	e.ambient_light_energy = 0.3
 	e.fog_enabled = true
 	e.fog_light_color = Color(0.78, 0.88, 1.0)
 	e.fog_density = 0.0035
 	e.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	e.glow_enabled = true
-	e.tonemap_exposure = 0.82
+	e.tonemap_exposure = 0.68
 	e.adjustment_enabled = true
 	e.adjustment_saturation = 1.3
 	e.adjustment_contrast = 1.08
@@ -149,6 +156,29 @@ func _build_environment() -> void:
 	add_child(cam)
 	cam.look_at_from_position(Vector3(0, 5.4, 8.0), Vector3(0, 1.1, -9))
 	cam.fov = 62.0
+	var petals := GPUParticles3D.new()
+	petals.amount = 140
+	petals.lifetime = 6.0
+	petals.position = Vector3(0, 9, -25)
+	var pm := ParticleProcessMaterial.new()
+	pm.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
+	pm.emission_box_extents = Vector3(14, 1, 35)
+	pm.direction = Vector3(0.25, -1, 0.35)
+	pm.spread = 28.0
+	pm.initial_velocity_min = 0.8
+	pm.initial_velocity_max = 1.8
+	pm.gravity = Vector3(0, -0.55, 0)
+	pm.scale_min = 0.6
+	pm.scale_max = 1.3
+	petals.process_material = pm
+	var petal_mesh := SphereMesh.new()
+	petal_mesh.radius = 0.09
+	petal_mesh.height = 0.18
+	petal_mesh.radial_segments = 8
+	petal_mesh.rings = 6
+	petal_mesh.material = _mat(Color(1.0, 0.72, 0.85), 0.35)
+	petals.draw_pass_1 = petal_mesh
+	add_child(petals)
 	# Nuvens
 	for i in range(14):
 		var cloud := Node3D.new()
@@ -159,15 +189,22 @@ func _build_environment() -> void:
 				Color(1, 1, 1), Vector3(1.25, 0.55, 0.8)).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 func _build_track() -> void:
-	# Rua, calcadas e grama
-	_box(self, Vector3(8.4, 0.2, 150), Vector3(0, -0.1, -58), Color(0.17, 0.17, 0.22))
+	# Rua anime com textura, calcadas e grama florida
+	var road := _box(self, Vector3(8.4, 0.2, 150), Vector3(0, -0.1, -58), Color.WHITE)
+	road.material_override = _tex_mat("res://assets/road.png", Vector3(1, 18, 1))
 	_box(self, Vector3(2.2, 0.26, 150), Vector3(-5.3, -0.07, -58), Color(0.72, 0.7, 0.68))
 	_box(self, Vector3(2.2, 0.26, 150), Vector3(5.3, -0.07, -58), Color(0.72, 0.7, 0.68))
-	_box(self, Vector3(30, 0.14, 150), Vector3(-21, -0.13, -58), Color(0.35, 0.72, 0.38))
-	_box(self, Vector3(30, 0.14, 150), Vector3(21, -0.13, -58), Color(0.35, 0.72, 0.38))
+	var grass_l := _box(self, Vector3(30, 0.14, 150), Vector3(-21, -0.13, -58), Color.WHITE)
+	grass_l.material_override = _tex_mat("res://assets/grass.png", Vector3(6, 30, 1))
+	var grass_r := _box(self, Vector3(30, 0.14, 150), Vector3(21, -0.13, -58), Color.WHITE)
+	grass_r.material_override = _tex_mat("res://assets/grass.png", Vector3(6, 30, 1))
 	# Faixas tracejadas que se movem (sensacao de velocidade)
+	for i in range(56):
+		var sleeper := _box(self, Vector3(0.16, 0.03, 1.6), Vector3(-1.1 if i % 2 == 0 else 1.1, 0.02, 8 - i * 2.5), Color(1, 0.95, 0.75), 0.3)
+		sleeper.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		dashes.append(sleeper)
 	for x in [-1.1, 1.1]:
-		for i in range(28):
+		for i in range(0):
 			var d := _box(self, Vector3(0.14, 0.02, 2.0), Vector3(x, 0.015, 8 - i * 5.0), Color(0.98, 0.9, 0.45), 0.25)
 			d.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			dashes.append(d)
@@ -177,12 +214,16 @@ func _build_track() -> void:
 		for side in [-1, 1]:
 			var z := 10.0 - i * 6.0
 			var roll := rng.randf()
-			if roll < 0.62:
+			if roll < 0.5:
 				scenery.append(_make_building(side, z, palette[rng.randi() % palette.size()]))
-			elif roll < 0.85:
+			elif roll < 0.72:
 				scenery.append(_make_tree(side, z))
+			elif roll < 0.86:
+				scenery.append(_make_stall(side, z))
 			else:
 				scenery.append(_make_lamp(side, z))
+		if i % 6 == 3:
+			scenery.append(_make_arch(10.0 - i * 6.0))
 
 func _make_building(side: int, z: float, color: Color) -> Node3D:
 	var root := Node3D.new()
@@ -190,18 +231,11 @@ func _make_building(side: int, z: float, color: Color) -> Node3D:
 	var w := rng.randf_range(3.4, 4.6)
 	root.position = Vector3(side * rng.randf_range(9.0, 10.5), 0, z)
 	add_child(root)
-	_box(root, Vector3(w, h, 4.2), Vector3(0, h / 2.0, 0), color)
-	_box(root, Vector3(w + 0.35, 0.4, 4.55), Vector3(0, h + 0.2, 0), color.darkened(0.28))
-	# Janelas acesas voltadas para a rua
-	var floors := int(h / 1.5)
-	for f in range(floors):
-		for c in range(3):
-			if rng.randf() < 0.78:
-				var lit := rng.randf() < 0.45
-				var win := _box(root, Vector3(0.06, 0.78, 0.78),
-					Vector3(-side * (w / 2.0 + 0.03), 1.1 + f * 1.5, -1.25 + c * 1.25),
-					Color(1.0, 0.88, 0.5) if lit else Color(0.2, 0.32, 0.48), 0.7 if lit else 0.0)
-				win.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var facades := ["facade_pink", "facade_blue", "facade_mint", "facade_cream", "facade_lilac"]
+	var building := _box(root, Vector3(w, h, 4.2), Vector3(0, h / 2.0, 0), Color.WHITE)
+	building.material_override = _tex_mat("res://assets/%s.png" % facades[rng.randi() % facades.size()])
+	_box(root, Vector3(w + 0.35, 0.4, 4.55), Vector3(0, h + 0.2, 0), color.darkened(0.15))
+	_sphere(root, w * 0.32, Vector3(0, h + 0.55, 0), color, Vector3(1.25, 0.5, 1.25))
 	return root
 
 func _make_tree(side: int, z: float) -> Node3D:
@@ -243,6 +277,62 @@ func _make_lamp(side: int, z: float) -> Node3D:
 	_sphere(root, 0.24, Vector3(-side * 0.9, 3.5, 0), Color(1.0, 0.9, 0.55)).material_override = _mat(Color(1.0, 0.9, 0.55), 1.4)
 	return root
 
+func _make_arch(z: float) -> Node3D:
+	var root := Node3D.new()
+	root.position = Vector3(0, 0, z)
+	add_child(root)
+	var red := Color(0.92, 0.28, 0.32)
+	for side in [-1, 1]:
+		var pillar := MeshInstance3D.new()
+		var cyl := CylinderMesh.new()
+		cyl.top_radius = 0.32
+		cyl.bottom_radius = 0.38
+		cyl.height = 6.4
+		pillar.mesh = cyl
+		pillar.material_override = _mat(red)
+		pillar.position = Vector3(side * 5.1, 3.2, 0)
+		pillar.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+		root.add_child(pillar)
+		_sphere(root, 0.42, Vector3(side * 5.1, 6.55, 0), Color(0.98, 0.8, 0.3))
+	_box(root, Vector3(12.4, 0.55, 0.7), Vector3(0, 6.7, 0), red)
+	_box(root, Vector3(10.6, 0.42, 0.55), Vector3(0, 5.75, 0), red.darkened(0.12))
+	_box(root, Vector3(0.45, 1.0, 0.5), Vector3(0, 6.2, 0), Color(0.98, 0.8, 0.3))
+	for i in range(7):
+		var x := -4.5 + i * 1.5
+		var lamp := _sphere(root, 0.34, Vector3(x, 5.15, 0), Color(1.0, 0.62, 0.35), Vector3(1, 1.2, 1))
+		lamp.material_override = _mat(Color(1.0, 0.62, 0.35), 0.9)
+	return root
+
+func _make_stall(side: int, z: float) -> Node3D:
+	var root := Node3D.new()
+	root.position = Vector3(side * 6.4, 0, z)
+	add_child(root)
+	var colors := [Color(0.95, 0.4, 0.45), Color(0.2, 0.7, 0.95), Color(0.98, 0.72, 0.2), Color(0.45, 0.85, 0.5)]
+	var c: Color = colors[rng.randi() % colors.size()]
+	_box(root, Vector3(2.4, 1.1, 1.6), Vector3(0, 0.55, 0), Color(0.98, 0.94, 0.86))
+	for i in range(5):
+		_box(root, Vector3(0.58, 0.14, 2.1), Vector3(-1.16 + i * 0.58, 2.05, 0), c if i % 2 == 0 else Color.WHITE)
+	for px in [-1.05, 1.05]:
+		for pz in [-0.8, 0.8]:
+			var post := MeshInstance3D.new()
+			var cyl := CylinderMesh.new()
+			cyl.top_radius = 0.06
+			cyl.bottom_radius = 0.06
+			cyl.height = 2.0
+			post.mesh = cyl
+			post.material_override = _mat(Color(0.5, 0.35, 0.22))
+			post.position = Vector3(px, 1.0, pz)
+			root.add_child(post)
+	# Doces coloridos na bancada
+	for i in range(6):
+		_sphere(root, 0.21, Vector3(-0.85 + (i % 3) * 0.85, 1.28, -0.35 + (i / 3) * 0.7),
+			colors[rng.randi() % colors.size()])
+	# Cartaz com avatar do ReiAnix
+	var posters := ["play_raposa", "filmando", "cinema_raposa", "pipoca_raposa", "video_raposa", "tablet_raposa"]
+	var poster := _box(root, Vector3(0.08, 1.5, 1.5), Vector3(-side * 1.28, 1.55, 0), Color.WHITE)
+	poster.material_override = _tex_mat("res://assets/%s.png" % posters[rng.randi() % posters.size()])
+	return root
+
 # ---------- personagem (boneco do ReiAnix) ----------
 func _build_player() -> void:
 	player = Node3D.new()
@@ -274,9 +364,27 @@ func _build_player() -> void:
 		body_parts["arm%d" % side] = arm
 		body_parts["sleeve%d" % side] = sleeve
 	# Cabeca, cabelo, orelhas de raposa e fone
-	_sphere(player, 0.4, Vector3(0, 1.98, 0), skin)
-	_sphere(player, 0.43, Vector3(0, 2.1, 0.07), hair, Vector3(1.02, 0.88, 1.02))
-	_sphere(player, 0.3, Vector3(0, 2.28, -0.12), hair, Vector3(1.15, 0.6, 0.9))
+	_sphere(player, 0.46, Vector3(0, 2.02, 0), skin)
+	_sphere(player, 0.49, Vector3(0, 2.16, 0.08), hair, Vector3(1.04, 0.9, 1.04))
+	_sphere(player, 0.34, Vector3(0, 2.38, -0.14), hair, Vector3(1.2, 0.62, 0.95))
+	for spike in range(5):
+		var cone := MeshInstance3D.new()
+		var cm := CylinderMesh.new()
+		cm.top_radius = 0.01
+		cm.bottom_radius = 0.14
+		cm.height = 0.5
+		cone.mesh = cm
+		cone.material_override = _mat(hair)
+		cone.position = Vector3(-0.32 + spike * 0.16, 2.52, 0.05)
+		cone.rotation_degrees = Vector3(-18, 0, -22 + spike * 11)
+		cone.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+		player.add_child(cone)
+	# Cachecol voando e rabo de raposa
+	var scarf := _box(player, Vector3(0.62, 0.2, 0.62), Vector3(0, 1.62, 0), Color(0.95, 0.35, 0.45))
+	scarf.rotation_degrees = Vector3(8, 0, 0)
+	body_parts["scarf"] = _box(player, Vector3(0.3, 0.1, 0.85), Vector3(0.18, 1.55, 0.62), Color(0.95, 0.35, 0.45))
+	_sphere(player, 0.3, Vector3(0, 0.72, 0.55), Color.WHITE, Vector3(0.85, 0.85, 1.7))
+	_sphere(player, 0.2, Vector3(0, 0.78, 0.95), Color(0.98, 0.62, 0.35), Vector3(0.8, 0.8, 1.2))
 	for side in [-1, 1]:
 		var ear := MeshInstance3D.new()
 		var prism := PrismMesh.new()
@@ -462,7 +570,7 @@ func _spawn_row() -> void:
 	for l in range(3):
 		var roll := rng.randf()
 		if l != free_lane and roll < 0.74:
-			var kind := "barrier" if rng.randf() < 0.5 else "block"
+			var kind := "barrier" if rng.randf() < 0.42 else ("block" if rng.randf() < 0.55 else "car")
 			var node := Node3D.new()
 			node.position = Vector3(LANES[l], 0, -72)
 			add_child(node)
@@ -472,6 +580,29 @@ func _spawn_row() -> void:
 					_box(node, Vector3(0.3, 0.82, 0.34), Vector3(-0.66 + i * 0.44, 0.55, 0), Color.WHITE)
 				for side in [-1, 1]:
 					_box(node, Vector3(0.16, 0.55, 0.16), Vector3(side * 0.75, 0.27, 0), Color(0.3, 0.3, 0.35))
+			elif kind == "car":
+				var car_colors := [Color(0.15, 0.55, 0.95), Color(0.95, 0.35, 0.4), Color(0.2, 0.8, 0.55), Color(0.98, 0.7, 0.15), Color(0.7, 0.45, 0.95)]
+				var cc: Color = car_colors[rng.randi() % car_colors.size()]
+				_sphere(node, 1.0, Vector3(0, 0.72, -2.2), cc, Vector3(0.98, 0.62, 2.6))
+				_sphere(node, 0.85, Vector3(0, 1.32, -2.5), Color(0.55, 0.8, 0.98), Vector3(0.95, 0.72, 1.55))
+				_sphere(node, 0.8, Vector3(0, 1.42, -2.55), cc, Vector3(1.0, 0.55, 1.5))
+				for side in [-1, 1]:
+					_sphere(node, 0.2, Vector3(side * 0.62, 0.78, 0.32), Color(1, 0.95, 0.6)).material_override = _mat(Color(1, 0.95, 0.6), 1.5)
+					for wz in [0.05, -4.3]:
+						var wheel := MeshInstance3D.new()
+						var cyl := CylinderMesh.new()
+						cyl.top_radius = 0.42
+						cyl.bottom_radius = 0.42
+						cyl.height = 0.28
+						wheel.mesh = cyl
+						wheel.material_override = _mat(Color(0.12, 0.12, 0.16))
+						wheel.position = Vector3(side * 0.88, 0.42, wz)
+						wheel.rotation_degrees = Vector3(0, 0, 90)
+						wheel.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+						node.add_child(wheel)
+						_sphere(node, 0.18, Vector3(side * 1.03, 0.42, wz), Color(0.9, 0.92, 0.96), Vector3(0.35, 1, 1))
+				items.append({node = node, kind = kind, lane = l, passed = false})
+				continue
 			else:
 				_box(node, Vector3(1.85, 2.15, 0.85), Vector3(0, 1.08, 0), Color(0.48, 0.3, 0.78))
 				_box(node, Vector3(1.9, 0.34, 0.9), Vector3(0, 1.95, 0), Color(0.98, 0.85, 0.25), 0.35)
@@ -508,6 +639,8 @@ func _animate_player(delta: float) -> void:
 		player.position.y = absf(sin(run_time)) * 0.07
 	player.rotation.z = clampf((LANES[lane] - player.position.x) * -0.14, -0.3, 0.3)
 	player.rotation.x = 0.55 if sliding > 0.0 else (0.12 if alive else 0.0)
+	if body_parts.has("scarf"):
+		body_parts.scarf.rotation.x = sin(run_time * 1.4) * 0.35 - 0.15
 
 func _process(delta: float) -> void:
 	# Cenario sempre se movendo no menu (vitrine) e no jogo
@@ -548,6 +681,9 @@ func _process(delta: float) -> void:
 		if item.kind == "coin":
 			item.node.rotation.y += delta * 4.5
 		var z: float = item.node.position.z
+		if item.kind == "car" and item.lane == lane and z > -0.7 and z < 5.2:
+			_die()
+			return
 		if not item.passed and z > -0.7 and z < 0.7 and item.lane == lane:
 			if item.kind == "coin":
 				if absf(item.node.position.y - (player.position.y + 1.0)) < 1.25:
@@ -564,7 +700,7 @@ func _process(delta: float) -> void:
 					_die()
 					return
 				item.passed = true
-		if z > 12.0:
+		if z > 30.0:
 			to_remove.append(item)
 	for item in to_remove:
 		item.node.queue_free()
