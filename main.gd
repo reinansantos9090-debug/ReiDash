@@ -56,6 +56,14 @@ var bank := 0
 var sfx := {}
 var music_player: AudioStreamPlayer
 var scenario := 0
+var chaser: Node3D
+var chaser_t := 0.0
+var paused := false
+var pause_btn: Button
+var menu_info: Label
+var unlocked: Array = [true, false, false, false, false, false]
+var env_ref: Environment
+var sky_mat_ref: ProceduralSkyMaterial
 
 func _ready() -> void:
 	rng.randomize()
@@ -77,6 +85,7 @@ func _ready() -> void:
 	music_player.stream = music
 	music_player.volume_db = -14.0
 	add_child(music_player)
+	_build_chaser()
 
 # ---------- utilidades ----------
 func _mat(color: Color, emission := 0.0) -> StandardMaterial3D:
@@ -154,11 +163,17 @@ func _load_best() -> void:
 	if cfg.load("user://reidash.cfg") == OK:
 		best = int(cfg.get_value("recordes", "distancia", 0))
 		character = clampi(int(cfg.get_value("personagem", "indice", 0)), 0, CHARACTERS.size() - 1)
+		bank = int(cfg.get_value("banco", "moedas", 0))
+		for i in range(CHARACTERS.size()):
+			unlocked[i] = bool(cfg.get_value("desbloqueados", str(i), i == 0))
 
 func _save() -> void:
 	var cfg := ConfigFile.new()
 	cfg.set_value("recordes", "distancia", best)
 	cfg.set_value("personagem", "indice", character)
+	cfg.set_value("banco", "moedas", bank)
+	for i in range(CHARACTERS.size()):
+		cfg.set_value("desbloqueados", str(i), unlocked[i])
 	cfg.save("user://reidash.cfg")
 
 # ---------- cenario ----------
@@ -180,6 +195,7 @@ func _build_environment() -> void:
 	sky_mat.ground_horizon_color = Color(0.75, 0.88, 1.0)
 	sky_mat.sun_angle_max = 18.0
 	sky.sky_material = sky_mat
+	sky_mat_ref = sky_mat
 	e.background_mode = Environment.BG_SKY
 	e.sky = sky
 	e.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
@@ -194,6 +210,7 @@ func _build_environment() -> void:
 	e.adjustment_saturation = 1.5
 	e.adjustment_contrast = 1.14
 	env.environment = e
+	env_ref = e
 	add_child(env)
 	cam = Camera3D.new()
 	add_child(cam)
@@ -486,6 +503,28 @@ func _panel(parent: Control) -> PanelContainer:
 	parent.add_child(p)
 	return p
 
+func _build_chaser() -> void:
+	chaser = Node3D.new()
+	add_child(chaser)
+	var fur := Color(0.96, 0.55, 0.25)
+	_capsule(chaser, 0.42, 1.15, Vector3(0, 1.05, 0), Color(0.2, 0.45, 0.3))
+	_sphere(chaser, 0.46, Vector3(0, 1.95, 0), fur)
+	for side in [-1, 1]:
+		var ear := MeshInstance3D.new()
+		var cone := CylinderMesh.new()
+		cone.top_radius = 0.02
+		cone.bottom_radius = 0.18
+		cone.height = 0.5
+		ear.mesh = cone
+		ear.material_override = _mat(fur)
+		ear.position = Vector3(side * 0.28, 2.45, 0)
+		chaser.add_child(ear)
+		_capsule(chaser, 0.14, 0.75, Vector3(side * 0.55, 1.15, 0), fur)
+		_capsule(chaser, 0.16, 0.8, Vector3(side * 0.24, 0.42, 0), Color(0.16, 0.2, 0.32))
+	_sphere(chaser, 0.22, Vector3(0, 1.82, 0.4), Color(1, 0.92, 0.85), Vector3(1, 0.75, 1))
+	chaser.position = Vector3(0, 0, 4.6)
+	chaser.visible = false
+
 func _build_ui() -> void:
 	var layer := CanvasLayer.new()
 	add_child(layer)
@@ -522,8 +561,17 @@ func _build_ui() -> void:
 		b.icon = load("res://assets/%s.png" % c.file)
 		b.expand_icon = true
 		b.pressed.connect(func() -> void:
-			character = i
-			_apply_character())
+			if unlocked[i]:
+				character = i
+				_apply_character()
+			elif bank >= i * 100:
+				bank -= i * 100
+				unlocked[i] = true
+				character = i
+				_save()
+				_apply_character()
+				sfx.power.play()
+			_update_menu_info())
 		cell.add_child(b)
 		char_buttons.append(b)
 		_label(cell, c.name, 28)
@@ -542,7 +590,18 @@ func _build_ui() -> void:
 	play.add_theme_stylebox_override("pressed", play_style)
 	play.pressed.connect(_start_run)
 	vbox.add_child(play)
-	_label(vbox, "Deslize: trocar de pista, pular e abaixar\nRecorde: %dm" % best, 28, Color(0.8, 0.86, 1.0))
+	menu_info = _label(vbox, "", 28, Color(0.8, 0.86, 1.0))
+	_update_menu_info()
+	pause_btn = Button.new()
+	pause_btn.text = "II"
+	pause_btn.position = Vector2(620, 18)
+	pause_btn.custom_minimum_size = Vector2(72, 72)
+	pause_btn.add_theme_font_size_override("font_size", 36)
+	pause_btn.visible = false
+	pause_btn.pressed.connect(func() -> void:
+		paused = not paused
+		pause_btn.text = ">" if paused else "II")
+	layer.add_child(pause_btn)
 	# Tela de fim de jogo
 	gameover = CenterContainer.new()
 	gameover.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -573,6 +632,10 @@ func _build_ui() -> void:
 		started = false)
 	gvbox.add_child(back)
 	_update_hud()
+
+func _update_menu_info() -> void:
+	if menu_info:
+		menu_info.text = "Deslize: pista, pulo e deslize\nRecorde: %dm   Moedas guardadas: %d\nMissao: corra %dm e pegue 50 moedas\nPersonagem bloqueado: toque para comprar" % [best, bank, best + 200]
 
 func _update_hud() -> void:
 	var extra := ""
@@ -612,6 +675,11 @@ func _start_run() -> void:
 	player.scale = Vector3.ONE
 	menu.visible = false
 	gameover.visible = false
+	paused = false
+	pause_btn.visible = true
+	pause_btn.text = "II"
+	chaser_t = 3.2
+	chaser.visible = true
 	_update_hud()
 
 func _hit() -> void:
@@ -647,6 +715,8 @@ func _die() -> void:
 	gameover_label.text = "%s correu %dm\nMoedas: %d    Recorde: %dm" % [
 		CHARACTERS[character].name, int(distance), coins, best]
 	gameover.visible = true
+	pause_btn.visible = false
+	chaser.visible = false
 
 func _spawn_row() -> void:
 	var free_lane := rng.randi() % 3
@@ -736,6 +806,8 @@ func _animate_player(delta: float) -> void:
 		body_parts.scarf.rotation.x = sin(run_time * 1.4) * 0.35 - 0.15
 
 func _process(delta: float) -> void:
+	if paused:
+		return
 	# Cenario sempre se movendo no menu (vitrine) e no jogo
 	var world_speed := speed if alive else 6.0
 	for d in dashes:
@@ -767,6 +839,27 @@ func _process(delta: float) -> void:
 	else:
 		cam.position.y = 4.7
 	player.visible = invuln_t <= 0.0 or int(invuln_t * 10.0) % 2 == 0
+	if stumble_cd > 4.6:
+		chaser_t = maxf(chaser_t, 2.2)
+	chaser_t = maxf(chaser_t - delta, 0.0)
+	chaser.visible = chaser_t > 0.0
+	if chaser.visible:
+		chaser.position.x = lerpf(chaser.position.x, player.position.x * 0.85, minf(delta * 5.0, 1.0))
+		chaser.position.z = lerpf(chaser.position.z, 3.4 if chaser_t > 1.2 else 6.5, minf(delta * 2.2, 1.0))
+		chaser.position.y = absf(sin(run_time * 1.15)) * 0.12
+	var new_scenario := int(distance / 600.0) % 3
+	if new_scenario != scenario:
+		scenario = new_scenario
+		match scenario:
+			0:
+				sky_mat_ref.sky_top_color = Color(0.25, 0.55, 0.95)
+				env_ref.fog_light_color = Color(0.78, 0.88, 1.0)
+			1:
+				sky_mat_ref.sky_top_color = Color(0.95, 0.5, 0.35)
+				env_ref.fog_light_color = Color(1.0, 0.72, 0.55)
+			2:
+				sky_mat_ref.sky_top_color = Color(0.1, 0.12, 0.38)
+				env_ref.fog_light_color = Color(0.35, 0.3, 0.62)
 	player.position.x = lerpf(player.position.x, LANES[lane], minf(delta * 17.0, 1.0))
 	if player.position.y > 0.0 or velocity_y > 0.0:
 		velocity_y -= GRAVITY * (0.72 if velocity_y > 0.0 else 1.45) * delta
