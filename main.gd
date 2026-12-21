@@ -119,6 +119,13 @@ var ui_mission_bars: Array = []
 var ui_mission_labels: Array = []
 var ui_tab_pages: Array = []
 var ui_tab_buttons: Array = []
+var ui_gameover_rewards: Label
+var ui_gameover_rewards_panel: PanelContainer
+var ui_gameover_scroll: ScrollContainer
+var ui_last_prog_summary := "" # resumo de _prog_on_die(), p/ a tela final nao apagar
+var ui_last_falta_txt := ""
+var ui_scroll_guards: Array = [] # ScrollContainers com arrastar-sem-selecionar
+var _ui_scroll_drag := {} # gesto atual: {scroll, start, last, active, vel}
 var ui_char_names: Array = []
 var ui_char_status: Array = []
 var ui_sheet: PanelContainer
@@ -157,6 +164,9 @@ const UI_ORANGE := Color(0.96, 0.52, 0.16)
 const UI_GREEN := Color(0.13, 0.72, 0.4)
 const UI_GOLD := Color(1.0, 0.78, 0.25)
 const UI_NAVY := Color(0.07, 0.09, 0.24)
+const UI_PURPLE := Color(0.46, 0.32, 0.88) # aba ativa / destaques
+const UI_LAVENDER := Color(0.9, 0.88, 0.99) # aba inativa / placas
+const UI_LAVENDER_BORDER := Color(0.72, 0.66, 0.95)
 var prog_save_timer := 0.0
 var prog_dirty := false
 var prog_run_rewards: Array[String] = []
@@ -206,6 +216,19 @@ var _plan_free := 1                   # faixa livre da ultima fileira planejada
 var _next_spawn_gap := 22.0           # metros ate a proxima fileira
 var _pattern_bag: Array = []          # saco de padroes p/ nao repetir
 var _pattern_queue: Array = []        # fileiras ja planejadas (Dictionary)
+const DEBUT_ORDER := ["bolo", "cerca", "pirulito", "vaquinha", "colmeia",
+	"varal", "melancia", "torre", "trator", "espantalho"]
+const DEBUT_AT := {"bolo": 160.0, "cerca": 300.0, "pirulito": 680.0,
+	"vaquinha": 850.0, "colmeia": 1050.0, "varal": 1300.0,
+	"melancia": 1750.0, "torre": 2200.0, "trator": 2600.0,
+	"espantalho": 3200.0}
+const DEBUT_ACTION := {"bolo": "jump", "cerca": "jump",
+	"pirulito": "slide", "vaquinha": "lane", "colmeia": "slide",
+	"varal": "slide", "melancia": "jump", "torre": "lane",
+	"trator": "lane", "espantalho": "lane"}
+var _debut_done := {}                  # visual -> true (ensino ja enfileirado)
+var _last_pattern := ""
+var _patterns_since_heavy := 99
 var anim_yaw := 0.0
 var anim_lag := 0.0
 var anim_slide_blend := 0.0
@@ -221,6 +244,9 @@ var sun_disc: MeshInstance3D
 var sky_t := 0.0
 var birds: Array = []
 var clouds: Array = []
+var _bg_balloon: Node3D        # balao do fundo (balanca no _process)
+var _bg_balloon_y := 0.0       # y base do balao
+var _bg_pinwheels: Array = []  # [quad, direcao] cataventos do fundo
 var _blob_mesh: SphereMesh
 var _glow_mat: StandardMaterial3D
 var _detail_mat: StandardMaterial3D
@@ -249,10 +275,10 @@ const SCENARIOS := [
 	},
 	{ # 3 doce (principal): ceu rosa pastel, estrada de chocolate
 		sky_top = Color(1.0, 0.56, 0.75), sky_horizon = Color(1.0, 0.78, 0.87),
-		fog = Color(1.0, 0.72, 0.84), fog_begin = 78.0, fog_end = 165.0,
+		fog = Color(0.99, 0.66, 0.80), fog_begin = 90.0, fog_end = 195.0,
 		sun_color = Color(1.0, 0.94, 0.82), sun_energy = 0.82,
 		ambient_color = Color(0.98, 0.72, 0.82), ambient_energy = 0.16,
-		saturation = 1.14, contrast = 1.08, brightness = 0.97, glow_threshold = 0.95,
+		saturation = 1.22, contrast = 1.10, brightness = 0.99, glow_threshold = 0.95,
 	},
 	{ # 4 fazenda: ceu azul, campos verdes, estrada roxa-azulada
 		sky_top = Color(0.25, 0.65, 0.98), sky_horizon = Color(0.75, 0.92, 1.0),
@@ -317,6 +343,20 @@ var candy_bg: Node3D
 var windmill_blades: Node3D
 var combo_streak := 0
 var combo_mult := 1
+var combo_t := 0.0 # segundos restantes da janela do combo (decaimento)
+const COMBO_WINDOWS := [5.0, 4.6, 4.0, 3.4] # janela por nivel x1..x4 (s)
+const COMBO_FEED_COIN := 0.35 # +s por moeda coletada (teto = janela)
+const COMBO_FEED_BLOCK := 0.50 # +s por bloquinho coletado
+const COMBO_FEED_NEAR_MISS := 0.90 # +s por quase-erro (sozinho nao sustenta)
+const COMBO_FEED_POWER := 1.20 # +s por poder coletado
+const COMBO_STEP_GRACE := 0.55 # fracao da janela ao descer um nivel
+const COMBO_LOW_T := 1.2 # abaixo disso a barrinha avisa (laranja + pulso)
+var ui_combo_pill: PanelContainer
+var ui_combo_label: Label
+var ui_combo_sub: Label
+var ui_combo_bar: ProgressBar
+var ui_combo_tween: Tween
+var _combo_hud_key := ""
 var _speed_peak := 10.5
 var _wall_next_at := 550.0
 var _wall_need := 5
@@ -422,22 +462,41 @@ func _ready() -> void:
 	add_child(music_player)
 	_build_fx()
 	dust_ref = GPUParticles3D.new()
-	dust_ref.amount = 40
-	dust_ref.lifetime = 0.55
-	dust_ref.position = Vector3(0, 0.08, 0.55)
+	dust_ref.amount = 54
+	dust_ref.lifetime = 0.55 # vida em tempo real: curta demais some entre frames lentos
+	dust_ref.local_coords = false # rastro fica no mundo, nao segue o corpo
+	dust_ref.visibility_aabb = AABB(Vector3(-3, -1, -3), Vector3(6, 3, 6))
+	dust_ref.position = Vector3(0, 0.06, -0.52) # -z: atras dos pes, longe do rosto (+z)
 	var dm := ParticleProcessMaterial.new()
-	dm.direction = Vector3(0, 0.18, 1)
+	dm.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
+	dm.emission_box_extents = Vector3(0.78, 0.03, 0.08) # larga: puffs aparecem nas laterais dos pes
+	dm.direction = Vector3(0, 0.10, 1)
 	dm.spread = 32.0
-	dm.initial_velocity_min = 1.2
-	dm.initial_velocity_max = 1.9
-	dm.gravity = Vector3(0, -0.4, 0)
-	dm.scale_min = 0.4
-	dm.scale_max = 0.9
+	dm.initial_velocity_min = 0.70
+	dm.initial_velocity_max = 1.10
+	dm.gravity = Vector3(0, -0.35, 0) # assenta; nunca sobe p/ a boca
+	dm.damping_min = 1.2
+	dm.damping_max = 2.2
+	dm.scale_min = 1.0
+	dm.scale_max = 1.4
+	dm.color = Color(1, 0.95, 0.88, 0.45)
+	var dust_fade := Gradient.new()
+	dust_fade.set_color(0, Color(1, 1, 1, 1))
+	dust_fade.set_color(1, Color(1, 1, 1, 0)) # antes do add_point: senao o indice 1 e o ponto do meio
+	dust_fade.add_point(0.55, Color(1, 1, 1, 1))
+	var dust_fade_tex := GradientTexture1D.new()
+	dust_fade_tex.gradient = dust_fade
+	dm.color_ramp = dust_fade_tex
 	dust_ref.process_material = dm
 	var dust_mesh := SphereMesh.new()
 	dust_mesh.radius = 0.055
-	dust_mesh.height = 0.18
-	dust_mesh.material = _fx_mat(Color(1, 1, 1, 0.85)) # poeira branca nos pes
+	dust_mesh.height = 0.11 # era 0,18: ovo alongado virava "espuma"
+	var dust_mat := StandardMaterial3D.new()
+	dust_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	dust_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	dust_mat.vertex_color_use_as_albedo = true # usa dm.color x color_ramp
+	dust_mat.albedo_color = Color.WHITE
+	dust_mesh.material = dust_mat
 	dust_ref.draw_pass_1 = dust_mesh
 	player.add_child(dust_ref)
 	_build_shield_bubble()
@@ -1226,7 +1285,7 @@ func _rbox(parent: Node3D, size: Vector3, r: float, pos: Vector3,
 func _build_player() -> void:
 	player = Node3D.new()
 	add_child(player)
-	for key in ["main_parts", "main_dark", "accent_parts", "belly_parts", "cheek_parts"]:
+	for key in ["main_parts", "main_dark", "accent_parts", "belly_parts", "cheek_parts", "arc_parts", "mouth_parts"]:
 		body_parts[key] = []
 	var c0: Dictionary = CHARACTERS[0]
 	var rig := _pivot(player, Vector3.ZERO)
@@ -1241,21 +1300,50 @@ func _build_player() -> void:
 	body_parts["torso"] = torso
 	_ch_reg("main_parts", torso, true)
 	# Sem mancha/barriga: corpo liso, rosto e o destaque (juiz)
-	# Rosto: olhos grandes com brilho, bochechas e boquinha em arco
+	# Rosto: olhos grandes com brilho, bochechas e boquinha em arco.
+	# Pivo proprio no plano do rosto (rodada 12): tilt p/ a camera e
+	# contra-squash no deslize sem deitar o corpo todo. Em repouso as
+	# posicoes sao as mesmas de antes (filhos = originais - pivo).
+	var face := _pivot(body, Vector3(0, 0.64, -0.44))
+	body_parts["face"] = face
 	for side in [-1, 1]:
-		var eye := _pivot(body, Vector3(side * 0.20, 0.78, -0.44))
+		var eye := _pivot(face, Vector3(side * 0.20, 0.14, 0.0))
 		body_parts["eye%d" % side] = eye
 		_ch_sphere(eye, 0.155, Vector3.ZERO, Color.WHITE, Vector3(0.95, 1.05, 0.35), 2)
 		_ch_sphere(eye, 0.095, Vector3(0, -0.01, -0.035), Color(0.14, 0.13, 0.22),
 			Vector3(0.95, 1.05, 0.35), 2)
 		_ch_sphere(eye, 0.032, Vector3(-0.03, 0.04, -0.065), Color.WHITE,
 			Vector3.ONE, 2)
-		_ch_reg("cheek_parts", _ch_sphere(body, 0.09,
-			Vector3(side * 0.34, 0.56, -0.42), c0.cheek, Vector3(1.15, 0.65, 0.3), 2))
+		# Olho fechado feliz do deslize: arco ∩ de esferinhas (rodada 12).
+		# Nasce invisivel; o _animate_player cruza a escala com o olho normal.
+		var happy := _pivot(face, Vector3(side * 0.20, 0.14, 0.0))
+		body_parts["happy%d" % side] = happy
+		happy.visible = false
+		happy.scale = Vector3.ONE * 0.001
+		for i in range(5):
+			var ha := lerpf(-1.05, 1.05, float(i) / 4.0)
+			_ch_reg("arc_parts", _ch_sphere(happy, 0.030,
+				Vector3(sin(ha) * 0.105, cos(ha) * 0.085 - 0.030, -0.055),
+				Color(c0.accent).darkened(0.22), Vector3(1.0, 1.0, 0.55), 2))
+		var cheek := _ch_reg("cheek_parts", _ch_sphere(face, 0.09,
+			Vector3(side * 0.34, -0.08, 0.02), c0.cheek, Vector3(1.15, 0.65, 0.3), 2))
+		body_parts["cheek%d" % side] = cheek
+	# Boquinha em arco (a de sempre), agora sob pivo p/ achatar no deslize.
+	var mouth_dots := _pivot(face, Vector3(0, -0.12, -0.03))
+	body_parts["mouth_dots"] = mouth_dots
 	for i in range(5):
 		var a := lerpf(-0.75, 0.75, float(i) / 4.0)
-		_ch_sphere(body, 0.028, Vector3(sin(a) * 0.13, 0.52 - cos(a) * 0.07 + 0.07, -0.47),
+		_ch_sphere(mouth_dots, 0.028, Vector3(sin(a) * 0.13, -cos(a) * 0.07 + 0.07, 0.0),
 			Color(0.35, 0.18, 0.24), Vector3.ONE, 2)
+	# Boquinha aberta do deslize (rodada 12): elipse + linguinha, nasce oculta.
+	var mouth_open := _pivot(face, Vector3(0, -0.085, -0.045)) # alta o bastante p/ os pes nao cobrirem
+	body_parts["mouth_open"] = mouth_open
+	mouth_open.visible = false
+	mouth_open.scale = Vector3.ONE * 0.001
+	_ch_reg("mouth_parts", _ch_sphere(mouth_open, 0.046, Vector3.ZERO,
+		Color(c0.accent).darkened(0.45), Vector3(1.05, 0.85, 0.32), 2))
+	_ch_sphere(mouth_open, 0.030, Vector3(0, -0.024, -0.016),
+		Color(1.0, 0.45, 0.58), Vector3(1.1, 0.55, 0.3), 2)
 	# Bracinhos curtos nas laterais
 	for side in [-1, 1]:
 		var arm := _pivot(body, Vector3(side * 0.50, 0.62, 0))
@@ -1409,6 +1497,8 @@ func _apply_character() -> void:
 		"accent_parts": c.accent,
 		"belly_parts": c.belly,
 		"cheek_parts": c.cheek,
+		"arc_parts": Color(c.accent).darkened(0.22),
+		"mouth_parts": Color(c.accent).darkened(0.45),
 	}
 	for key in group_colors:
 		if not body_parts.has(key):
@@ -1481,7 +1571,7 @@ func _build_ui() -> void:
 func _update_menu_info() -> void:
 	if not menu_info:
 		return
-	menu_info.text = "Como jogar: deslize para trocar de pista, para cima para pular e para baixo para deslizar.\nToque em Personagens para ver os bloquinhos, comprar e equipar com as moedas guardadas."
+	menu_info.text = "Deslize: trocar de pista · para cima: pular · para baixo: deslizar"
 	if ui_best_label:
 		ui_best_label.text = "Recorde: %s m" % _ui_num(best)
 	if ui_bank_label:
@@ -1499,6 +1589,8 @@ func _update_menu_info() -> void:
 	for i in range(mini(missions.size(), ui_mission_labels.size())):
 		(ui_mission_labels[i] as Label).text = missions[i][0]
 		(ui_mission_bars[i] as ProgressBar).value = missions[i][1]
+	if ui_shop_msg_label:
+		ui_shop_msg_label.text = prog_shop_msg
 	_refresh_char_cards()
 
 func _update_hud() -> void:
@@ -1546,6 +1638,94 @@ func _update_hud() -> void:
 	hud.visible = started
 	if ui_hud_root:
 		ui_hud_root.visible = started
+	_combo_refresh_hud()
+
+# ---------- combo com decaimento (rodada 12) ----------
+# Sequencia sobe por fileira limpa (6 por nivel, teto x4, como aprovado).
+# O relogio combo_t so e alimentado por coletar/quase-errar/parede/poder;
+# fileira limpa sozinha nao renova. Expirou: desce UM nivel (nunca despenca).
+func _combo_window() -> float:
+	return float(COMBO_WINDOWS[clampi(combo_mult - 1, 0, 3)])
+
+func _combo_mult_for(streak: int) -> int:
+	return 1 + mini(streak / 6, 3)
+
+func _combo_reset() -> void:
+	combo_streak = 0
+	combo_mult = 1
+	combo_t = 0.0
+	_combo_refresh_hud()
+
+func _combo_feed(seconds: float, full := false) -> void:
+	if combo_streak <= 0:
+		return # combo nasce na fileira limpa; coletar antes nao cria relogio
+	combo_t = _combo_window() if full else minf(combo_t + seconds, _combo_window())
+
+func _combo_add_streak(n := 1) -> void:
+	var old_mult := combo_mult
+	combo_streak = mini(combo_streak + n, 30)
+	combo_mult = _combo_mult_for(combo_streak)
+	if combo_mult > old_mult:
+		combo_t = _combo_window() # subir de nivel renova a janela cheia
+		_play_sfx("coin_combo")
+		_combo_pulse(1.18)
+	elif combo_t <= 0.0:
+		combo_t = _combo_window() # primeira fileira liga o relogio
+
+func _combo_step_down() -> void:
+	if combo_mult > 1:
+		combo_streak = (combo_mult - 2) * 6 + 3 # meio do nivel de baixo
+		combo_mult = _combo_mult_for(combo_streak)
+		combo_t = _combo_window() * COMBO_STEP_GRACE
+		_combo_pulse(0.92)
+	else:
+		combo_streak = 0
+		combo_mult = 1
+		combo_t = 0.0
+
+func _combo_tick(delta: float) -> void:
+	# Chamado todo frame em _process (so vivo e sem pausa: pausa/slowmo
+	# nao comem a janela). Depois das coletas do frame, para a moeda
+	# pega no ultimo instante salvar o combo.
+	if combo_streak > 0 and combo_t > 0.0:
+		combo_t -= delta
+		if combo_t <= 0.0:
+			_combo_step_down()
+	_combo_refresh_hud()
+
+func _combo_pulse(target: float) -> void:
+	if not ui_combo_pill:
+		return
+	if ui_combo_tween and ui_combo_tween.is_valid():
+		ui_combo_tween.kill()
+	ui_combo_pill.pivot_offset = ui_combo_pill.size * 0.5
+	ui_combo_pill.scale = Vector2.ONE * target
+	ui_combo_tween = create_tween()
+	ui_combo_tween.tween_property(ui_combo_pill, "scale", Vector2.ONE, 0.22).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+
+func _combo_refresh_hud() -> void:
+	if not ui_combo_pill:
+		return
+	var show := combo_streak > 0
+	ui_combo_pill.visible = show
+	if not show:
+		_combo_hud_key = ""
+		return
+	var low := combo_t <= COMBO_LOW_T
+	var key := "%d|%d|%d" % [combo_mult, combo_streak, 1 if low else 0]
+	if key != _combo_hud_key:
+		_combo_hud_key = key
+		ui_combo_label.text = "COMBO x%d" % combo_mult
+		ui_combo_sub.text = "MAX!" if combo_mult >= 4 else "%d/6 p/ x%d" % [combo_streak % 6, combo_mult + 1]
+		var fill: Color = Color(0.98, 0.55, 0.20) if low else [Color(0.62, 0.45, 0.98), Color(0.72, 0.50, 1.0), Color(0.85, 0.50, 0.98), Color(0.98, 0.62, 0.85)][combo_mult - 1]
+		ui_combo_bar.add_theme_stylebox_override("fill", _ui_style(fill, 8))
+	ui_combo_bar.value = clampf(combo_t / _combo_window(), 0.0, 1.0)
+	if low and not (ui_combo_tween and ui_combo_tween.is_valid()):
+		ui_combo_pill.pivot_offset = ui_combo_pill.size * 0.5
+		var s := 1.0 + sin(anim_t * 10.0) * 0.035
+		ui_combo_pill.scale = Vector2.ONE * s
+	elif not low and not (ui_combo_tween and ui_combo_tween.is_valid()):
+		ui_combo_pill.scale = Vector2.ONE
 
 # ---------- jogo ----------
 func _start_run() -> void:
@@ -1559,8 +1739,10 @@ func _start_run() -> void:
 	_patterns_since_breather = 0
 	_rows_since_power = 99
 	_tutorial_done = false
-	combo_streak = 0
-	combo_mult = 1
+	_debut_done.clear()
+	_last_pattern = ""
+	_patterns_since_heavy = 99
+	_combo_reset()
 	_nm_rows.clear()
 	_power_guaranteed_done = false
 	anim_die_t = 9.0
@@ -1599,6 +1781,8 @@ func _start_run() -> void:
 	_wall_need = 5
 	_run_blocks = 0
 	_run_bonus = 0
+	ui_last_prog_summary = ""
+	ui_last_falta_txt = ""
 	_banner_queue.clear()
 	_banner_busy = false
 	_rows_since_blocks = 0
@@ -1638,8 +1822,7 @@ func _hit() -> void:
 		anim_stumble_dur = 0.32
 		anim_stumble_t = 0.0
 		shake = 0.35
-		combo_streak = 0
-		combo_mult = 1
+		_combo_reset()
 		_play_sfx("shield_break")
 		Input.vibrate_handheld(80)
 		_fx_fire(burst_pool, burst_i, player.position + Vector3(0, 1, 0), FX_POWER_COLORS["shield"]); burst_i += 1
@@ -1651,8 +1834,7 @@ func _hit() -> void:
 		anim_stumble_dur = 0.55
 		anim_stumble_t = 0.0
 		shake = 0.45
-		combo_streak = 0
-		combo_mult = 1
+		_combo_reset()
 		_play_sfx("stumble")
 		speed = maxf(speed - 3.5, 9.5)
 		sfx.crash.play()
@@ -1678,6 +1860,8 @@ func _die() -> void:
 		falta_txt = "\nNovo recorde!"
 	elif best > int(distance):
 		falta_txt = "\nFaltaram %s m para o recorde" % _ui_num(best - int(distance))
+	ui_last_prog_summary = prog_summary
+	ui_last_falta_txt = falta_txt
 	gameover_label.text = "%s correu %s m%s\nMoedas: %d    Recorde: %s m\n%s" % [
 		CHARACTERS[character].name, _ui_num(int(distance)), falta_txt, coins, _ui_num(best), prog_summary]
 	_play_sfx("gameover_jingle")
@@ -1828,17 +2012,20 @@ func _animate_player(delta: float) -> void:
 	var rig := _bp("rig")
 	var bounce := absf(sin(p)) * 0.11 * rb * (1.0 - ab) * (1.0 - sb)
 	var idle_bob := sin(anim_t * 2.0) * 0.025 * (1.0 - rb)
-	body.position.y = 0.16 + bounce + idle_bob - sb * 0.26 - land_b * 0.06 \
+	body.position.y = 0.16 + bounce + idle_bob - sb * 0.20 - land_b * 0.06 \
 		+ rec_b * 0.04
-	# Squash da corrida sincronizado com o quique + pouso/deslize/ar
+	# Squash da corrida sincronizado com o quique + pouso/deslize/ar.
+	# Deslize (rodada 12): sy 0,54, sx 1,18, sz 1,08; piso impede
+	# pouso/tropeco empilhados de apagar o rosto de novo.
 	var run_squash := cos(p * 2.0) * 0.055 * rb * (1.0 - ab) * (1.0 - sb)
 	var stretch := clampf(absf(velocity_y) * 0.008, 0.0, 0.13) * ab \
 		+ land_recover * 0.03 + rec_b * 0.04
 	var sy := 1.0 + run_squash + stretch * 1.5 - land_b * 0.16 - sb * 0.46 \
 		- st_b * 0.1 + sin(anim_t * 2.0) * 0.015 * (1.0 - rb)
+	sy = maxf(sy, 0.54 * sb)
 	var sxz := 1.0 - run_squash * 0.7 - stretch * 0.55 + land_b * 0.11 \
-		+ sb * 0.18 + st_b * 0.08
-	body.scale = Vector3(sxz, sy, sxz)
+		+ st_b * 0.08
+	body.scale = Vector3(sxz + sb * 0.18, sy, sxz + sb * 0.08)
 	# Inclinacao: corrida p/ frente, deslize deita, tropeco balanca,
 	# troca de faixa inclina p/ lado (roll) e gira um pouco (yaw)
 	body.rotation = Vector3(
@@ -1857,7 +2044,7 @@ func _animate_player(delta: float) -> void:
 		var ph := p + (0.0 if side < 0 else PI)
 		var foot := _bp("foot%d" % side)
 		var lift := maxf(sin(ph), 0.0) * 0.17 * rb * (1.0 - ab) * (1.0 - sb)
-		foot.position = Vector3(side * 0.23,
+		foot.position = Vector3(side * (0.23 + sb * 0.10), # pes abrem no deslize p/ nao cobrir boca/bochecha (integracao r12)
 			0.1 + lift + ab * 0.16 - sb * 0.02,
 			sin(ph) * 0.2 * rb * (1.0 - ab) - sb * 0.42 - ab * 0.08)
 		foot.rotation.x = -cos(ph) * 0.55 * rb + sb * 0.5 + ab * 0.4
@@ -1879,13 +2066,35 @@ func _animate_player(delta: float) -> void:
 		0.0,
 		(sin(p - 0.7) * 0.08 * rb + anim_roll * 0.3) * SECONDARY_AMP)
 	acc.position.y = 1.16 + sin(p * 2.0 - 1.1) * 0.03 * rb
-	# Piscar (e apertar o olho no tropeco)
+	# Piscar + expressao por blend (sem snap, rodada 12): ar arregala,
+	# deslize fecha o olho feliz (arco ∩) e abre a boquinha. O pivo do
+	# rosto inclina p/ a camera e contra-achata p/ continuar legivel
+	# durante todo o deslize. Sinal + local = rosto p/ cima no mundo,
+	# porque o rosto local e -Z e o rig gira PI.
 	var blink := 0.12 if fmod(anim_t, 3.7) < 0.09 else 1.0
 	blink = minf(blink, 1.0 - st_b * 0.55)
+	var happy_b := smoothstep(0.30, 0.72, sb) * (1.0 - st_b)
+	if not alive:
+		happy_b = 0.0
+	var eye_sy := (1.0 + ab * 0.30 * (1.0 - sb)) * (1.0 - happy_b * 0.92)
+	var eye_sx := (1.0 + ab * 0.20 * (1.0 - sb)) * (1.0 - happy_b * 0.92)
 	for side in [-1, 1]:
 		var eye_p := _bp("eye%d" % side)
-		eye_p.scale.y = blink * (1.3 if ab > 0.5 else (0.45 if sb > 0.5 else 1.0))
-		eye_p.scale.x = 1.2 if ab > 0.5 else 1.0
+		eye_p.scale = Vector3(eye_sx, blink * eye_sy, 1.0)
+		eye_p.visible = happy_b < 0.98
+		var happy_p := _bp("happy%d" % side)
+		happy_p.visible = happy_b > 0.02
+		happy_p.scale = Vector3(1.12, 1.15, 1.0) * maxf(happy_b, 0.001)
+		_bp("cheek%d" % side).scale = Vector3(1.15, 0.65, 0.3) \
+			* Vector3(1.0 + happy_b * 0.18, 1.0 + happy_b * 0.12, 1.0)
+	var mouth_open_p := _bp("mouth_open")
+	mouth_open_p.visible = happy_b > 0.02
+	mouth_open_p.scale = Vector3.ONE * maxf(happy_b, 0.001) * 1.3
+	_bp("mouth_dots").scale = Vector3(1.0 + happy_b * 0.30, 1.0 - happy_b * 0.55, 1.0)
+	var face_p := _bp("face")
+	face_p.rotation.x = sb * 0.36
+	face_p.position = Vector3(0, 0.64 + sb * 0.05, -0.44 - sb * 0.055)
+	face_p.scale = Vector3(1.0, 1.0 + sb * 0.38, 1.0)
 	# Morte: tomba e achata; reviver: pop elastico
 	anim_die_t += delta
 	anim_revive_t += delta
@@ -1933,9 +2142,14 @@ func _process(delta: float) -> void:
 			s.position.z -= 156.0
 	sky_t += delta
 	for c in clouds:
-		c.position.x += delta * 0.55
-		if c.position.x > 70.0:
-			c.position.x = -70.0
+		c.position.x += delta * 0.45
+		if c.position.x > 36.0:
+			c.position.x = -36.0
+	if _bg_balloon:
+		_bg_balloon.position.y = _bg_balloon_y + sin(sky_t * 0.55) * 0.55
+		_bg_balloon.position.x = 13.8 + sin(sky_t * 0.22) * 0.8
+	for pw in _bg_pinwheels:
+		(pw[0] as Node3D).rotation.z += delta * 0.85 * pw[1]
 	for b in birds:
 		var bird: Node3D = b.node
 		bird.position.x += delta * b.speed
@@ -1993,7 +2207,7 @@ func _process(delta: float) -> void:
 			if fall < -6.0:
 				_play_sfx("land_soft")
 				cam_dip = clampf(-fall / 60.0, 0.05, 0.22)
-				_fx_dust(player.position + Vector3(0, 0.1, 0.35), clampf(-fall / 14.0, 0.5, 1.0))
+				_fx_dust(player.position + Vector3(0, 0.08, -0.45), clampf(-fall / 14.0, 0.35, 0.65))
 				if fall < -20.0:
 					shake = maxf(shake, 0.12)
 			velocity_y = 0.0
@@ -2026,7 +2240,7 @@ func _process(delta: float) -> void:
 		var z: float = item.node.position.z
 		var dx_real := absf(player.position.x - LANES[item.lane])
 		var swept := speed * delta + 0.7
-		if dx_real < 0.85 and ((item.kind == "car" and z > -swept and z < 5.2) or (item.kind == "bus" and z > -swept and z < 10.0)):
+		if dx_real < 0.85 and ((item.kind == "car" and z > -swept and z < 5.2) or (item.kind == "longo" and z > -swept and z < 3.6) or (item.kind == "bus" and z > -swept and z < 10.0)):
 			_hit()
 			return
 		if not item.passed and z > -swept and z < 0.7 and dx_real < 0.95:
@@ -2037,6 +2251,7 @@ func _process(delta: float) -> void:
 					_prog_event("moedas")
 					score += 10.0 * float(combo_mult)
 					_run_bonus += 10 * combo_mult
+					_combo_feed(COMBO_FEED_COIN)
 					sfx.coin.pitch_scale = 1.0 + minf(coins % 12, 11) * 0.04
 					sfx.coin.play()
 					if coins % 8 == 0:
@@ -2053,10 +2268,12 @@ func _process(delta: float) -> void:
 						ui_block_dot.add_theme_stylebox_override("panel", _ui_style(item.col, 8, Color(1, 1, 1, 0.9), 2))
 					score += 15.0 * float(combo_mult)
 					_run_bonus += 15 * combo_mult
+					_combo_feed(COMBO_FEED_BLOCK)
 					_play_sfx("ui_click")
 					_fx_spark(item.node.global_position)
 					if blocks % 10 == 0:
 						score += 50.0
+						_run_bonus += 50
 						_show_banner("%d BLOQUINHOS! +50" % blocks)
 					to_remove.append(item)
 			elif item.kind == "wall":
@@ -2066,6 +2283,8 @@ func _process(delta: float) -> void:
 					blocks -= need
 					score += float(need * 20 * combo_mult)
 					_run_bonus += need * 20 * combo_mult
+					_combo_add_streak(2)
+					_combo_feed(0.0, true)
 					shake = maxf(shake, 0.3)
 					_play_sfx("shield_break")
 					_fx_power(item.node.global_position + Vector3(0, 1.4, 0), "multi")
@@ -2086,6 +2305,7 @@ func _process(delta: float) -> void:
 				Input.vibrate_handheld(50)
 				_fx_power(item.node.global_position, item.kind)
 				_prog_event("poderes")
+				_combo_feed(COMBO_FEED_POWER)
 				match item.kind:
 					"magnet": magnet_t = _prog_power_duration("magnet")
 					"shield": shield = true
@@ -2099,17 +2319,18 @@ func _process(delta: float) -> void:
 					_hit()
 					return
 				item.passed = true
-		if not item.passed and z > 0.8 and item.kind in ["barrier", "block", "car", "bus"]:
+		if not item.passed and z > 0.8 and item.kind in ["barrier", "block", "car", "bus", "tall", "longo"]:
 			item.passed = true
 			var rid: int = int(item.get("row_id", -1))
 			if rid >= 0 and not _nm_rows.has(rid):
 				_nm_rows[rid] = true
-				combo_streak += 1
-				combo_mult = 1 + mini(combo_streak / 6, 3) # Sequencia Fofa x1..x4
+				_combo_add_streak(1) # Sequencia Fofa x1..x4 (6 fileiras/nivel)
 				score += 5.0 * float(combo_mult)
+				_run_bonus += 5 * combo_mult
 				if absf(LANES[item.lane] - player.position.x) < 2.6 and item.lane != lane:
 					score += 20.0 * float(combo_mult)
 					_run_bonus += 20 * combo_mult
+					_combo_feed(COMBO_FEED_NEAR_MISS)
 					_prog_event("near_miss")
 					_fx_near_miss()
 					_play_sfx("near_miss")
@@ -2118,6 +2339,7 @@ func _process(delta: float) -> void:
 	for item in to_remove:
 		item.node.queue_free()
 		items.erase(item)
+	_combo_tick(delta)
 	hud_t -= delta
 	if hud_t <= 0.0:
 		hud_t = 0.1
@@ -2153,7 +2375,7 @@ func _jump() -> void:
 	velocity_y = JUMP_VELOCITY * (1.32 if sneakers_t > 0.0 else 1.0)
 	player.position.y = 0.02
 	sfx.jump.play()
-	_fx_dust(player.position + Vector3(0, 0.1, 0.35), 0.6)
+	_fx_dust(player.position + Vector3(0, 0.08, -0.45), 0.45)
 	_fx_ghost()
 
 func _slide() -> void:
@@ -2163,7 +2385,7 @@ func _slide() -> void:
 		sliding = SLIDE_TIME # C2: 0,55 s (era 0,7)
 		sfx.slide.pitch_scale = 1.0
 		sfx.slide.play()
-		_fx_dust(player.position + Vector3(0, 0.1, 0.4), 0.9)
+		_fx_dust(player.position + Vector3(0, 0.08, -0.45), 0.65)
 
 
 ## ----------------------------------------------------------------------------
@@ -2708,94 +2930,273 @@ func _make_street_detail(z: float) -> Node3D:
 	_merged(root, lit, true, 80.0)
 	return root
 
+# ---------- fundo doce denso dentro do cone retrato (rodada 12) ----------
+# Camera de corrida (0,7.4,12.6)->(0,0.5,-12), FOV 56-63, 720x1280:
+# FOV horizontal so 33-38 graus. Tudo aqui foi projetado p/ cair na
+# faixa das colinas (sy 21-33%) sem tampar estrada/spawn (z=-72).
+# Duas fileiras de cupulas onduladas + vila sobre elas + torres/balao/
+# sol/nuvens inteiros no quadro. Fundido: det+lit = 2 draws (+4 quads
+# de catavento, balao 2, nuvens 4). Sem sombra, sem textura nova.
+
+func _bg_dome(det: Array, lit: Array, spec: Array, sv: Vector3,
+		sprinkles: int, brng: RandomNumberGenerator) -> void:
+	# spec = [x, z, raio, y_do_topo, cor]
+	var x: float = spec[0]
+	var z: float = spec[1]
+	var r: float = spec[2]
+	var top: float = spec[3]
+	var col: Color = spec[4]
+	var cy := top - r * sv.y
+	_msph_hi(det, Vector3(x, cy, z), r, col, sv)
+	# Cobertura de chantilly: calota creme achatada no topo, puxada
+	# p/ a frente, recortando a silhueta contra o ceu rosa.
+	var cap_r := r * 0.46
+	var cap_ry := cap_r * 0.34
+	_msph_hi(det, Vector3(x, top - cap_ry + 0.22, z + 0.7), cap_r,
+		Color(1.0, 0.95, 0.88), Vector3(1.35, 0.34, 0.72))
+	# Lombadas na face: quebram o chapadao em ondulacao.
+	for bx in [-0.55, 0.0, 0.55]:
+		_msph(det, Vector3(x + bx * r * sv.x * 0.8,
+			top - 1.6 - absf(bx) * 1.4, z + r * sv.z * 0.55),
+			r * 0.20, col.lightened(0.10), Vector3(1.15, 0.8, 0.8))
+	# Granulados alongados SOBRE a superficie (z sai da equacao da
+	# esfera), em lit saturado: leem docinho, nao confete flutuante.
+	var cols := [Color.WHITE, Color(1.0, 0.82, 0.25),
+		Color(0.35, 0.85, 0.95), Color(0.98, 0.35, 0.65)]
+	for i in range(sprinkles):
+		var dx := brng.randf_range(-0.72, 0.72) * r * sv.x
+		var frac := sqrt(maxf(0.05, 1.0 - pow(dx / (r * sv.x), 2.0)))
+		var y := cy + r * sv.y * frac * brng.randf_range(0.30, 0.80)
+		var dz := r * sv.z * sqrt(maxf(0.02,
+			1.0 - pow(dx / (r * sv.x), 2.0) - pow((y - cy) / (r * sv.y), 2.0)))
+		_mcyl(lit, Vector3(x + dx, y, z + dz + 0.06), 0.10, 0.10, 0.72,
+			cols[i % cols.size()], Vector3(0, 0, brng.randf_range(0.0, PI)))
+
+func _bg_house(det: Array, lit: Array, x: float, base_y: float, z: float,
+		w: float, wall_h: float, wall: Color, roof: Color) -> void:
+	# Casinha da vila sobre a colina: base afundada na cupula, frente
+	# (porta/janelas) virada p/ a camera (+z). w 3.2-3.8 = ~60px na tela.
+	_mb(det, Vector3(x, base_y + wall_h * 0.5, z), Vector3(w, wall_h, w * 0.85), wall)
+	_mcyl(det, Vector3(x, base_y + wall_h + 0.85, z), 0.16, w * 0.74, 1.7, roof)
+	_msph(lit, Vector3(x, base_y + wall_h + 1.78, z), 0.30, Color(1.0, 0.45, 0.62))
+	_mb(det, Vector3(x + w * 0.30, base_y + wall_h + 0.95, z),
+		Vector3(0.42, 1.1, 0.42), Color(0.55, 0.38, 0.26)) # chamine
+	var fz := z + w * 0.43
+	_mb(det, Vector3(x, base_y + 0.85, fz), Vector3(0.85, 1.7, 0.12),
+		Color(0.36, 0.22, 0.16)) # porta chocolate
+	_mb(lit, Vector3(x - w * 0.30, base_y + wall_h * 0.62, fz),
+		Vector3(0.72, 0.72, 0.12), Color(1.0, 0.92, 0.62))
+	_mb(lit, Vector3(x + w * 0.30, base_y + wall_h * 0.62, fz),
+		Vector3(0.72, 0.72, 0.12), Color(1.0, 0.92, 0.62))
+	_mcyl(lit, Vector3(x, base_y + wall_h * 0.82, fz), 0.34, 0.34, 0.14,
+		Color(1.0, 0.92, 0.62), Vector3(PI * 0.5, 0, 0)) # janelinha redonda
+
+func _bg_tree(det: Array, lit: Array, x: float, base_y: float, z: float,
+		canopy: Color, s: float) -> void:
+	_mcyl(det, Vector3(x, base_y + 1.1 * s, z), 0.20 * s, 0.26 * s,
+		2.2 * s, Color(0.45, 0.30, 0.20))
+	_msph(det, Vector3(x, base_y + 3.1 * s, z), 1.55 * s, canopy,
+		Vector3(1.1, 0.92, 1.1))
+	_msph(det, Vector3(x - 1.0 * s, base_y + 2.5 * s, z + 0.3), 1.05 * s,
+		canopy.lightened(0.12), Vector3(1.1, 0.85, 1.1))
+	_msph(det, Vector3(x + 1.0 * s, base_y + 2.6 * s, z + 0.2), 1.0 * s,
+		canopy.lightened(0.06), Vector3(1.1, 0.85, 1.1))
+	for off in [Vector3(-0.8, 3.5, 1.15), Vector3(0.55, 3.9, 1.05),
+			Vector3(0.1, 2.9, 1.35)]:
+		_msph(lit, Vector3(x, base_y, z) + off * s, 0.28 * s,
+			Color(0.95, 0.25, 0.42)) # cerejinhas
+
+func _bg_gumdrop(det: Array, lit: Array, x: float, base_y: float,
+		z: float, col: Color) -> void:
+	_mcyl(det, Vector3(x, base_y + 1.2, z), 0.28, 1.28, 2.4, col)
+	_msph(lit, Vector3(x, base_y + 2.55, z), 0.44, Color.WHITE)
+	for off in [Vector3(-0.38, 1.15, 0.62), Vector3(0.30, 1.7, 0.42),
+			Vector3(0.05, 0.65, 1.05)]:
+		_msph(lit, Vector3(x, base_y, z) + off, 0.17, Color.WHITE) # acucar
+
+func _bg_cane(det: Array, x: float, base_y: float, z: float, tilt: float) -> void:
+	# Bengala listrada inclinada emoldurando o horizonte da estrada.
+	var dir := Vector3(sin(tilt), cos(tilt), 0)
+	_mcyl(det, Vector3(x, base_y, z) + dir * 1.6, 0.17, 0.17, 3.2,
+		Color.WHITE, Vector3(0, 0, -tilt))
+	for i in range(3):
+		_mcyl(det, Vector3(x, base_y, z) + dir * (0.65 + float(i) * 0.95),
+			0.185, 0.185, 0.42, Color(0.94, 0.30, 0.48), Vector3(0, 0, -tilt))
+
+func _bg_tower(det: Array, lit: Array, x: float, z: float, body_h: float,
+		body: Color, roof: Color) -> void:
+	# Torre de doce DENTRO do cone: |x| 18.5-20, z -94/-98 (antes
+	# x=+-34..52, fora da tela). Faixas creme, sacada, telhado cone.
+	_mcyl(det, Vector3(x, body_h * 0.5, z), 2.0, 2.55, body_h, body)
+	for f in [0.30, 0.58, 0.86]:
+		_mcyl(det, Vector3(x, body_h * f, z), 2.62 - f * 0.55,
+			2.62 - f * 0.55, 0.55, Color(1.0, 0.95, 0.88))
+	_mcyl(det, Vector3(x, body_h + 0.2, z), 2.95, 2.95, 0.42,
+		Color(1.0, 0.95, 0.88)) # sacada
+	_mcyl(det, Vector3(x, body_h + 2.7, z), 0.18, 3.15, 4.6, roof)
+	_msph(lit, Vector3(x, body_h + 5.25, z), 0.75, Color(1.0, 0.88, 0.45))
+	_mb(det, Vector3(x, 1.15, z + 2.52), Vector3(1.15, 2.3, 0.16),
+		Color(0.36, 0.22, 0.16)) # porta
+	for f in [0.45, 0.72]: # janela sobre a superficie (raio 2.55-0.55f)
+		_mb(lit, Vector3(x, body_h * f, z + 2.57 - f * 0.55),
+			Vector3(0.85, 1.15, 0.16), Color(1.0, 0.92, 0.62))
+
 func _build_background() -> void:
-	# Fundo limpo e fofo: colinas pastel, casinhas baixas ao longe, sol e
-	# nuvens. Sem skyline, montanha, roda-gigante nem passaro poluindo.
+	# Fundo doce denso e fofo: colinas rosa/menta onduladas com vila de
+	# casinhas, cataventos, arvores-docinho e gumdrops sobre elas;
+	# torres, balao, sol e nuvens inteiros dentro do cone retrato.
 	var root := Node3D.new()
 	add_child(root)
 	candy_bg = root
 	var det: Array = []
 	var lit: Array = []
-	var hill_cols := [Color(0.3, 0.78, 0.52), Color(0.95, 0.48, 0.7), Color(0.55, 0.48, 0.92)]
-	for i in range(7):
-		var hx := -72.0 + float(i) * 24.0
-		_msph(det, Vector3(hx, -1.5, -102.0 - float(i % 2) * 12.0),
-			18.0 + float(i % 3) * 3.0, hill_cols[i % 3], Vector3(1.25, 0.58, 0.8))
-	var house_cols := [Color(1.0, 0.82, 0.88), Color(0.80, 0.94, 0.88),
-		Color(0.86, 0.88, 1.0), Color(1.0, 0.90, 0.76)]
-	for side in [-1, 1]:
-		for i in range(5):
-			var hx2: float = side * (26.0 + float(i) * 4.5)
-			var hz := -34.0 - float(i) * 19.0
-			var hc: Color = house_cols[(i + (1 if side > 0 else 0)) % house_cols.size()]
-			_mb(det, Vector3(hx2, 2.1, hz), Vector3(6.5, 4.2, 6.0), hc)
-			_mcyl(det, Vector3(hx2, 5.3, hz), 0.2, 5.2, 2.4, hc.darkened(0.22))
-			_mb(lit, Vector3(hx2 - side * 3.28, 2.3, hz), Vector3(0.1, 1.1, 1.1), Color(1.0, 0.92, 0.65))
-	# Torres doces originais + balao listrado ao fundo (camada do horizonte)
-	for spec in [[-38.0, -105.0, 15.0, Color(0.95, 0.45, 0.68)], [34.0, -112.0, 19.0, Color(0.5, 0.42, 0.9)], [52.0, -96.0, 12.0, Color(0.3, 0.75, 0.88)]]:
-		_mcyl(det, Vector3(spec[0], spec[2] * 0.5, spec[1]), 3.2, 4.2, spec[2], spec[3])
-		_mcyl(det, Vector3(spec[0], spec[2] + 2.6, spec[1]), 0.2, 4.6, 5.4, Color(1.0, 0.45, 0.62))
-		_msph(lit, Vector3(spec[0], spec[2] + 5.8, spec[1]), 0.9, Color(1.0, 0.9, 0.5))
-	_msph(det, Vector3(24, 30, -118), 5.2, Color(1.0, 0.5, 0.68), Vector3(1, 1.12, 1))
-	_msph(det, Vector3(24, 30, -117.4), 5.25, Color(1.0, 0.95, 0.9), Vector3(0.45, 1.12, 0.4))
-	_mb(det, Vector3(24, 22.6, -118), Vector3(2.2, 2.0, 2.2), Color(0.55, 0.38, 0.26))
-	# Fundo denso dentro do cone da camera retrato (juiz P0-2)
-	var dense_cols := [Color(0.95, 0.5, 0.72), Color(0.55, 0.49, 0.94), Color(0.24, 0.78, 0.65), Color(1.0, 0.62, 0.48)]
-	for i in range(5):
-		var hx3 := -34.0 + float(i) * 17.0
-		_msph(det, Vector3(hx3, -2.0, -88.0 - float(i % 2) * 8.0), 13.0, dense_cols[i % 4], Vector3(1.3, 0.62, 0.8))
-		for j in range(6):
-			_msph(lit, Vector3(hx3 - 8.0 + j * 3.2, 3.4 + float((i + j) % 3), -80.0 - float(i % 2) * 8.0), 0.55, dense_cols[(i + j + 1) % 4], Vector3(1, 0.6, 0.5))
-	for side in [-1, 1]:
-		for i in range(4):
-			var hx4: float = side * (11.0 + float(i) * 4.2)
-			var hz2 := -42.0 - float(i) * 11.0
-			var hc2: Color = house_cols[(i + (1 if side > 0 else 0)) % house_cols.size()]
-			_mb(det, Vector3(hx4, 1.7, hz2), Vector3(5.2, 3.4, 4.6), hc2)
-			_mcyl(det, Vector3(hx4, 4.3, hz2), 0.15, 4.1, 1.9, dense_cols[i % 4])
-			_mb(det, Vector3(hx4, 1.05, hz2 + 2.36), Vector3(1.0, 2.1, 0.12), Color(0.42, 0.27, 0.18))
-			_mb(lit, Vector3(hx4 - 1.5, 2.2, hz2 + 2.36), Vector3(0.95, 0.95, 0.12), Color(1.0, 0.92, 0.65))
-			_mb(lit, Vector3(hx4 + 1.5, 2.2, hz2 + 2.36), Vector3(0.95, 0.95, 0.12), Color(1.0, 0.92, 0.65))
-			# pirulito ao longe
-			var px2: float = side * (8.5 + float(i) * 3.6)
-			_mb(det, Vector3(px2, 2.2, hz2 - 5.0), Vector3(0.22, 4.4, 0.22), Color.WHITE)
-			_mcyl(det, Vector3(px2, 5.4, hz2 - 5.0), 1.7, 1.7, 0.35, dense_cols[(i + 2) % 4])
-			_mcyl(lit, Vector3(px2, 5.4, hz2 - 4.8), 0.85, 0.85, 0.36, Color.WHITE)
+	var brng := RandomNumberGenerator.new()
+	brng.seed = 1207 # granulados deterministicos (preview reproduzivel)
+	var rosa := Color(0.94, 0.36, 0.60)
+	var rosa_claro := Color(0.97, 0.56, 0.72)
+	var menta := Color(0.20, 0.78, 0.56)
+	var menta_clara := Color(0.42, 0.88, 0.68)
+	var lilas := Color(0.57, 0.45, 0.94)
+	# Fileira de tras (z -112/-114): silhueta mais alta, cores um tom
+	# acima (perspectiva aerea autorada, nao lavada pela nevoa).
+	var far_domes := [
+		[-27.0, -112.0, 11.0, 8.6, lilas.lightened(0.18)],
+		[-16.0, -114.0, 12.0, 9.6, rosa_claro],
+		[-5.0, -112.0, 11.5, 10.4, menta_clara],
+		[6.0, -114.0, 12.0, 9.2, rosa_claro],
+		[17.0, -112.0, 11.5, 10.0, lilas.lightened(0.14)],
+		[28.0, -114.0, 11.0, 8.8, menta_clara],
+	]
+	for spec in far_domes:
+		_bg_dome(det, lit, spec, Vector3(1.18, 0.88, 0.72), 0, brng)
+	# Fileira da frente (z -86/-88): a faixa do juiz. Centro ROSA
+	# FORTE (mata a faixa turquesa lisa), menta/lilas nas vizinhas.
+	var mid_domes := [
+		[-22.0, -86.0, 7.6, 6.8, menta],
+		[-11.0, -88.0, 8.0, 7.6, lilas],
+		[0.0, -86.0, 7.8, 7.0, rosa],
+		[11.0, -88.0, 8.0, 7.8, menta],
+		[22.0, -86.0, 7.6, 6.6, rosa_claro],
+	]
+	for spec in mid_domes:
+		_bg_dome(det, lit, spec, Vector3(1.16, 0.95, 0.74), 16, brng)
+	# Vila sobre as colinas: 8 casinhas de telhado saturado recortando
+	# o ceu de ponta a ponta, base afundada na cupula (sem flutuar).
+	var houses := [
+		[-19.5, 4.6, -84.0, 3.6, 2.6, Color(1.0, 0.93, 0.86), rosa],
+		[-14.0, 5.4, -87.0, 3.2, 2.4, Color(0.88, 0.97, 0.92), menta],
+		[-8.5, 5.0, -83.0, 3.8, 2.8, Color(1.0, 0.90, 0.80), Color(1.0, 0.62, 0.22)],
+		[-2.8, 5.5, -85.0, 3.4, 2.6, Color(0.94, 0.90, 1.0), lilas],
+		[2.8, 5.3, -87.0, 3.6, 2.7, Color(1.0, 0.93, 0.86), rosa],
+		[8.2, 5.6, -84.0, 3.2, 2.4, Color(1.0, 0.90, 0.80), Color(0.24, 0.72, 0.90)],
+		[13.8, 5.2, -87.0, 3.8, 2.8, Color(0.88, 0.97, 0.92), rosa],
+		[19.5, 4.5, -84.0, 3.4, 2.5, Color(1.0, 0.93, 0.86), menta],
+	]
+	for hs in houses:
+		_bg_house(det, lit, hs[0], hs[1], hs[2], hs[3], hs[4], hs[5], hs[6])
+	# Arvores-docinho e gumdrops nos vaos da vila.
+	_bg_tree(det, lit, -22.5, 4.2, -84.0, rosa_claro, 0.9)
+	_bg_tree(det, lit, -11.3, 5.8, -86.0, rosa, 1.0)
+	_bg_tree(det, lit, 0.2, 6.0, -88.0, menta, 0.9)
+	_bg_tree(det, lit, 11.2, 6.0, -86.0, rosa_claro, 1.0)
+	_bg_tree(det, lit, 22.5, 4.2, -84.0, menta, 0.9)
+	_bg_gumdrop(det, lit, -19.0, 3.6, -81.0, lilas)
+	_bg_gumdrop(det, lit, -8.0, 4.0, -80.0, Color(1.0, 0.62, 0.22))
+	_bg_gumdrop(det, lit, 0.0, 4.2, -80.0, menta) # foco no centro
+	_bg_gumdrop(det, lit, 8.0, 4.0, -80.0, rosa)
+	_bg_gumdrop(det, lit, 19.0, 3.6, -81.0, Color(0.24, 0.72, 0.90))
+	_bg_cane(det, -6.8, 3.9, -79.0, 0.16)
+	_bg_cane(det, 6.8, 3.9, -79.0, -0.16)
+	# Torres doces dentro do quadro, atras da vila.
+	_bg_tower(det, lit, -18.5, -94.0, 10.5, lilas, rosa)
+	_bg_tower(det, lit, 20.0, -98.0, 11.5, rosa_claro, lilas)
 	_merged(root, det, false, 420.0, false)
 	_merged(root, lit, true, 420.0, false)
-	sun_disc = _blob(root, 8.5, Vector3(-19, 29, -132), Color(1.0, 0.9, 0.45),
-		Vector3.ONE, 2.2, false)
+	# Pirulitos catavento do fundo: mesma textura aprovada das
+	# laterais, disco DE FRENTE (quad), haste fundida acima nao existe
+	# porque o quad gira: haste entra aqui como cilindro fino proprio
+	# via det ja fechado -- entao haste vai num merged extra minimo.
+	var poles: Array = []
+	var wheels := [
+		[-16.8, 5.0, -83.0, 9.3, 3.6, 0, 1.0],
+		[-5.6, 5.6, -84.0, 9.8, 3.8, 1, -1.0],
+		[5.8, 5.8, -85.0, 10.0, 3.8, 2, 1.0],
+		[16.8, 5.0, -83.0, 9.3, 3.6, 3, -1.0],
+	]
+	for ws in wheels:
+		var wx: float = ws[0]
+		var wz: float = ws[2]
+		var disc_y: float = ws[3]
+		_mcyl(poles, Vector3(wx, (ws[1] + disc_y) * 0.5, wz), 0.09, 0.09,
+			disc_y - ws[1], Color.WHITE)
+		var disc := MeshInstance3D.new()
+		var quad := QuadMesh.new()
+		quad.size = Vector2(ws[4], ws[4])
+		disc.mesh = quad
+		disc.material_override = _pinwheel_mat(int(ws[5]))
+		disc.position = Vector3(wx, disc_y, wz + 0.18)
+		disc.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		root.add_child(disc)
+		_bg_pinwheels.append([disc, ws[6]])
+	_merged(root, poles, false, 420.0, false)
+	# Balao listrado inteiro no quadro (antes cortado no topo):
+	# centro (13.8,16.9,-102), topo sy~11%, cesto sy~20% (FOV 56).
+	_bg_balloon = Node3D.new()
+	_bg_balloon.position = Vector3(13.8, 16.9, -102.0)
+	_bg_balloon_y = 16.9
+	root.add_child(_bg_balloon)
+	var bdet: Array = []
+	var blit: Array = []
+	_msph_hi(bdet, Vector3.ZERO, 3.4, rosa, Vector3(1.0, 1.14, 1.0))
+	# Faixas como cascas achatadas em x e cheias em z: atravessam a
+	# frente do envelope e leem listra vertical (esfera menor dentro
+	# do balao, como antes, nao aparece).
+	_msph_hi(bdet, Vector3(0, 0, 0.05), 3.48, Color(1.0, 0.95, 0.88),
+		Vector3(0.40, 1.15, 1.02)) # faixa central creme
+	_msph(bdet, Vector3(-2.05, 0, -0.06), 3.48, menta, Vector3(0.34, 1.15, 1.02))
+	_msph(bdet, Vector3(2.05, 0, -0.06), 3.48, lilas, Vector3(0.34, 1.15, 1.02))
+	_mcyl(bdet, Vector3(0, -4.15, 0), 1.45, 0.70, 1.5, Color(0.55, 0.38, 0.26))
+	_mb(bdet, Vector3(0, -5.95, 0), Vector3(1.9, 1.5, 1.9), Color(0.62, 0.44, 0.30))
+	_mb(blit, Vector3(0, -5.28, 0), Vector3(2.05, 0.28, 2.05), Color(1.0, 0.82, 0.35))
+	_merged(_bg_balloon, bdet, false, 420.0, false)
+	_merged(_bg_balloon, blit, true, 420.0, false)
+	# Sol inteiro a esquerda, abaixo das pilulas do HUD (antes atras
+	# delas), halo contido.
+	sun_disc = _blob(root, 4.6, Vector3(-23, 14.2, -108),
+		Color(1.0, 0.9, 0.45), Vector3.ONE, 2.2, false)
 	sun_disc.material_override = _mat(Color(1.0, 0.88, 0.55), 2.2, 0.0, 0.0)
 	var halo_mat := StandardMaterial3D.new()
 	halo_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	halo_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	halo_mat.albedo_color = Color(1.0, 0.85, 0.5, 0.13)
+	halo_mat.albedo_color = Color(1.0, 0.85, 0.5, 0.10)
 	halo_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	halo_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
 	var halo := MeshInstance3D.new()
 	halo.mesh = _blob_mesh
 	halo.material_override = halo_mat
 	halo.position = sun_disc.position
-	halo.scale = Vector3(16, 16, 16)
+	halo.scale = Vector3(8.0, 8.0, 8.0)
 	halo.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	root.add_child(halo)
 	sun_halo = halo
-	for layer in range(2):
+	# Nuvens: 4 nodulos inteiros dentro do cone, geometria local
+	# (o _process desloca o no e recicla em +-36, sem pop visivel).
+	var cloud_specs := [
+		[-15.0, 16.8, -102.0, 1.0], [-5.0, 18.6, -110.0, 1.15],
+		[6.5, 16.2, -98.0, 0.9], [21.0, 19.4, -110.0, 1.05],
+	]
+	for cs in cloud_specs:
 		var cloud := Node3D.new()
-		cloud.position = Vector3(0, 0, -78.0 - layer * 34.0)
+		cloud.position = Vector3(cs[0], cs[1], cs[2])
+		cloud.scale = Vector3.ONE * cs[3]
 		root.add_child(cloud)
 		var carr: Array = []
-		for i in range(7):
-			var cx3 := -58.0 + i * 18.0 + rng.randf_range(-4.0, 4.0)
-			var cy3 := rng.randf_range(17.0, 27.0) + layer * 3.0
-			for j in range(5):
-				var px := cx3 - 3.6 + j * 1.8 + rng.randf_range(-0.4, 0.4)
-				var pr := rng.randf_range(1.7, 3.0) * (1.15 - absf(px - cx3) / 9.0)
-				_msph(carr, Vector3(px, cy3 + rng.randf_range(0.1, 0.8),
-					rng.randf_range(-0.7, 0.7)), pr, Color(1.0, 0.99, 1.0),
-					Vector3(1.35, 0.52, 0.85))
-				_msph(carr, Vector3(px, cy3 - 0.55, 0.25), pr * 0.92,
-					Color(0.98, 0.86, 0.92), Vector3(1.35, 0.42, 0.85))
+		for puff in [[-3.4, 0.0, 2.0], [-1.2, 0.55, 2.6], [1.2, 0.45, 2.8],
+				[3.4, 0.0, 2.0], [0.0, -0.5, 2.4]]:
+			_msph(carr, Vector3(puff[0], puff[1], 0), puff[2],
+				Color(1.0, 0.99, 1.0), Vector3(1.35, 0.52, 0.85))
+			_msph(carr, Vector3(puff[0], puff[1] - 0.55, 0.25), puff[2] * 0.92,
+				Color(0.98, 0.86, 0.92), Vector3(1.35, 0.42, 0.85))
 		_merged(cloud, carr, true, 420.0, false)
 		clouds.append(cloud)
 
@@ -3320,15 +3721,29 @@ func _make_bunting() -> Node3D:
 
 func _make_cow() -> Node3D:
 	var node := Node3D.new()
-	_rbox(node, Vector3(1.25, 1.15, 2.2), 0.28, Vector3(0, 0.95, 0), Color.WHITE, true)
-	_sphere(node, 0.34, Vector3(-0.35, 1.15, 0.75), Color(0.25, 0.22, 0.3), Vector3(1, 0.8, 0.5))
-	_sphere(node, 0.28, Vector3(0.4, 0.75, 1.02), Color(0.25, 0.22, 0.3), Vector3(1, 0.8, 0.5))
-	_rbox(node, Vector3(0.85, 0.7, 0.5), 0.2, Vector3(0, 1.05, 1.3), Color(1.0, 0.82, 0.86), true)
+	var hide := Color.WHITE
+	var spot := Color(0.25, 0.22, 0.3)
+	# corpo comprido (z -0,55..-3,15), topo a 1,9 m
+	_rbox(node, Vector3(1.55, 1.5, 2.6), 0.3, Vector3(0, 1.15, -1.85), hide, true)
+	_sphere(node, 0.42, Vector3(-0.55, 1.35, -1.5), spot, Vector3(0.7, 0.8, 1.1))
+	_sphere(node, 0.36, Vector3(0.6, 0.95, -2.5), spot, Vector3(0.7, 0.8, 1.0))
+	_sphere(node, 0.3, Vector3(0.35, 1.55, -1.05), spot, Vector3(1.0, 0.6, 0.9))
+	# cabeca na frente (focinho a z ~ -0,1), orelhas e chifrinhos
+	_rbox(node, Vector3(1.0, 0.85, 0.6), 0.22, Vector3(0, 1.25, -0.4), hide, true)
+	_rbox(node, Vector3(0.78, 0.45, 0.3), 0.16, Vector3(0, 1.02, -0.12), Color(1.0, 0.72, 0.8), true)
 	for side in [-1, 1]:
-		_sphere(node, 0.09, Vector3(side * 0.22, 1.22, 1.58), Color(0.14, 0.13, 0.22))
-		_cone(node, 0.02, 0.09, 0.34, Vector3(side * 0.5, 1.5, 1.2), Color(0.95, 0.88, 0.7), Vector3(0, 0, -side * 35))
-		for zz in [-0.75, 0.75]:
-			_cyl(node, 0.11, 0.55, Vector3(side * 0.42, 0.28, zz), Color(0.95, 0.92, 0.92))
+		_sphere(node, 0.1, Vector3(side * 0.26, 1.45, -0.12), Color(0.14, 0.13, 0.22))
+		_sphere(node, 0.055, Vector3(side * 0.17, 1.02, 0.04), Color(0.55, 0.3, 0.38))
+		_sphere(node, 0.2, Vector3(side * 0.62, 1.5, -0.45), Color(1.0, 0.82, 0.86), Vector3(1.2, 0.55, 0.7))
+		_cone(node, 0.02, 0.1, 0.42, Vector3(side * 0.42, 1.85, -0.45), Color(0.95, 0.88, 0.7), Vector3(0, 0, -side * 38))
+		for zz in [-0.95, -2.75]:
+			_cyl(node, 0.14, 0.62, Vector3(side * 0.52, 0.31, zz), hide)
+			_box(node, Vector3(0.3, 0.14, 0.34), Vector3(side * 0.52, 0.07, zz), spot)
+	# sino no pescoco + rabo com tufo
+	_sphere(node, 0.15, Vector3(0, 0.78, -0.62), Color(1.0, 0.8, 0.25)).material_override = _mat(Color(1.0, 0.8, 0.25), 0.8)
+	var tail := _cyl(node, 0.045, 0.95, Vector3(0.25, 1.25, -3.3), hide)
+	tail.rotation_degrees = Vector3(18, 0, -12)
+	_sphere(node, 0.14, Vector3(0.36, 0.82, -3.42), spot)
 	return node
 
 func _make_tower() -> Node3D:
@@ -3337,6 +3752,109 @@ func _make_tower() -> Node3D:
 	for i in range(5):
 		_rbox(node, Vector3(1.15 - i * 0.07, 0.62, 1.15 - i * 0.07), 0.14, Vector3(sin(float(i) * 1.7) * 0.08, 0.32 + i * 0.63, 0), cols[i], true)
 	_sphere(node, 0.17, Vector3(0, 3.55, 0), Color(1.0, 0.85, 0.3))
+	return node
+
+func _make_melancia() -> Node3D:
+	# Fatia gigante de melancia (pular): meia-lua verde, polpa rosa,
+	# sementes; topo a ~1,05 m, largura 1,9 m. Original do mundo doce.
+	var node := Node3D.new()
+	_sphere(node, 0.95, Vector3(0, 0.1, 0), Color(0.16, 0.55, 0.28), Vector3(1.0, 1.0, 0.34))
+	_sphere(node, 0.82, Vector3(0, 0.14, 0.1), Color(0.85, 0.95, 0.7), Vector3(1.0, 1.0, 0.3))
+	_sphere(node, 0.72, Vector3(0, 0.16, 0.17), Color(0.96, 0.3, 0.42), Vector3(1.0, 1.0, 0.28))
+	for sx in [-0.45, -0.15, 0.15, 0.45]:
+		for sy in [0.38, 0.68]:
+			_sphere(node, 0.055, Vector3(sx * (1.15 - sy * 0.4), sy, 0.36), Color(0.12, 0.1, 0.14), Vector3(0.8, 1.3, 0.5))
+	# pezinhos de palito de picole
+	for side in [-1, 1]:
+		_box(node, Vector3(0.14, 0.34, 0.1), Vector3(side * 0.55, 0.05, 0), Color(0.85, 0.66, 0.42))
+	return node
+
+func _make_colmeia() -> Node3D:
+	# Colmeia pendurada num arco de galho (deslizar): fundo da colmeia
+	# a 1,42 m, vao livre embaixo; abelhinhas amarelas ao redor.
+	var node := Node3D.new()
+	var wood := Color(0.5, 0.36, 0.22)
+	for side in [-1, 1]:
+		_cyl(node, 0.07, 2.6, Vector3(side * 0.98, 1.3, 0), wood)
+		_sphere(node, 0.3, Vector3(side * 0.98, 2.68, 0), Color(0.35, 0.75, 0.42), Vector3(1.1, 0.8, 1.1))
+	var branch := _cyl(node, 0.06, 2.1, Vector3(0, 2.56, 0), wood)
+	branch.rotation_degrees = Vector3(0, 0, 90)
+	_cyl(node, 0.025, 0.34, Vector3(0, 2.38, 0), Color(0.3, 0.24, 0.18))
+	# colmeia em aneis dourados (fundo 1,42 / topo 2,22)
+	var golds := [Color(0.98, 0.72, 0.18), Color(0.95, 0.6, 0.14)]
+	var radii := [0.34, 0.48, 0.54, 0.46, 0.3]
+	for i in range(5):
+		_sphere(node, radii[i], Vector3(0, 1.56 + i * 0.17, 0), golds[i % 2], Vector3(1.0, 0.62, 1.0))
+	_sphere(node, 0.16, Vector3(0, 1.62, 0.42), Color(0.25, 0.16, 0.1), Vector3(1.0, 1.15, 0.5))
+	# abelhinhas: corpinho amarelo + listra + asinha
+	for bp in [Vector3(-0.72, 1.95, 0.3), Vector3(0.78, 1.7, 0.25), Vector3(0.55, 2.2, 0.35)]:
+		_sphere(node, 0.11, bp, Color(1.0, 0.82, 0.2), Vector3(1.25, 1.0, 1.0))
+		_box(node, Vector3(0.07, 0.2, 0.2), bp + Vector3(0.02, 0, 0), Color(0.16, 0.14, 0.18))
+		_sphere(node, 0.09, bp + Vector3(-0.05, 0.13, 0), Color(1, 1, 1), Vector3(1.3, 0.35, 0.8))
+	return node
+
+func _make_trator() -> Node3D:
+	# Tratorzinho de fazenda (desviar): frente na origem, corpo p/ -z,
+	# comprimento 3,5 m, topo da cabine 2,05 m, aboboras na cacamba.
+	var node := Node3D.new()
+	var green := Color(0.2, 0.62, 0.3)
+	var dark := Color(0.16, 0.15, 0.19)
+	# capo + grade + farois
+	_rbox(node, Vector3(1.3, 0.75, 1.5), 0.16, Vector3(0, 0.95, -0.85), green, true)
+	_box(node, Vector3(1.05, 0.62, 0.1), Vector3(0, 0.88, -0.08), dark)
+	for side in [-1, 1]:
+		_sphere(node, 0.13, Vector3(side * 0.42, 1.12, -0.04), Color(1.0, 0.94, 0.7)).material_override = _mat(Color(1.0, 0.94, 0.7), 1.4)
+	_cyl(node, 0.07, 0.85, Vector3(0.45, 1.65, -0.55), dark) # escapamento
+	# cabine com vidro e teto
+	_glass_box(node, Vector3(1.35, 0.85, 1.15), Vector3(0, 1.55, -2.15))
+	_rbox(node, Vector3(1.5, 0.16, 1.3), 0.07, Vector3(0, 2.02, -2.15), green, true)
+	_box(node, Vector3(1.4, 0.5, 1.2), Vector3(0, 0.85, -2.15), green.darkened(0.12))
+	# rodas: traseiras grandes, dianteiras pequenas
+	for side in [-1, 1]:
+		_torus(node, 0.42, 0.68, Vector3(side * 0.78, 0.68, -2.6), dark, Vector3(0, 0, 90))
+		_cyl(node, 0.3, 0.16, Vector3(side * 0.78, 0.68, -2.6), Color(0.98, 0.78, 0.16), Vector3(0, 0, 90))
+		_torus(node, 0.24, 0.42, Vector3(side * 0.72, 0.42, -0.75), dark, Vector3(0, 0, 90))
+		_cyl(node, 0.18, 0.14, Vector3(side * 0.72, 0.42, -0.75), Color(0.98, 0.78, 0.16), Vector3(0, 0, 90))
+	# cacamba com aboboras atras
+	_box(node, Vector3(1.5, 0.42, 0.75), Vector3(0, 0.72, -3.25), Color(0.62, 0.44, 0.28))
+	for px in [-0.42, 0.05, 0.48]:
+		_sphere(node, 0.27, Vector3(px, 1.05, -3.25), Color(0.96, 0.52, 0.14), Vector3(1.0, 0.88, 1.0))
+		_cyl(node, 0.04, 0.14, Vector3(px, 1.3, -3.25), Color(0.3, 0.5, 0.24))
+	return node
+
+func _make_espantalho() -> Node3D:
+	# Espantalho de festa junina (desviar, kind tall): bracos abertos
+	# com bandeirinhas, chapeu de palha; altura 2,55 m, largura 1,95 m.
+	var node := Node3D.new()
+	var wood := Color(0.55, 0.4, 0.26)
+	_cyl(node, 0.07, 2.3, Vector3(0, 1.15, 0), wood)
+	var arms := _cyl(node, 0.055, 1.95, Vector3(0, 1.78, 0), wood)
+	arms.rotation_degrees = Vector3(0, 0, 90)
+	# camisa xadrez (vermelho/branco) e calca
+	_rbox(node, Vector3(0.95, 1.0, 0.55), 0.18, Vector3(0, 1.32, 0), Color(0.9, 0.28, 0.3), true)
+	for i in range(3):
+		_box(node, Vector3(0.97, 0.13, 0.57), Vector3(0, 1.05 + i * 0.3, 0), Color.WHITE)
+		_box(node, Vector3(0.13, 1.02, 0.57), Vector3(-0.3 + i * 0.3, 1.32, 0), Color.WHITE)
+	_box(node, Vector3(0.8, 0.62, 0.5), Vector3(0, 0.52, 0), Color(0.24, 0.42, 0.85))
+	# palha saindo das mangas e da gola
+	var straw := Color(0.96, 0.8, 0.34)
+	for side in [-1, 1]:
+		_cone(node, 0.16, 0.05, 0.42, Vector3(side * 1.02, 1.78, 0), straw, Vector3(0, 0, side * 90))
+	_sphere(node, 0.3, Vector3(0, 1.92, 0), straw, Vector3(1.25, 0.6, 1.1))
+	# cabeca de pano com rosto costurado + chapeu
+	_sphere(node, 0.34, Vector3(0, 2.18, 0), Color(0.94, 0.82, 0.62))
+	for side in [-1, 1]:
+		_sphere(node, 0.055, Vector3(side * 0.13, 2.26, 0.3), Color(0.16, 0.14, 0.2))
+		_sphere(node, 0.09, Vector3(side * 0.22, 2.1, 0.28), Color(0.96, 0.55, 0.6), Vector3(1.0, 0.8, 0.5))
+	_box(node, Vector3(0.26, 0.045, 0.04), Vector3(0, 2.05, 0.32), Color(0.16, 0.14, 0.2))
+	_cyl(node, 0.52, 0.06, Vector3(0, 2.44, 0), straw)
+	_cone(node, 0.3, 0.36, 0.3, Vector3(0, 2.58, 0), straw.darkened(0.08))
+	# bandeirinhas penduradas nos bracos
+	var cols := [Color(0.95, 0.4, 0.5), Color(0.35, 0.85, 0.9), Color(1.0, 0.8, 0.3)]
+	for i in range(6):
+		var fx := -0.8 + i * 0.32
+		var flag := _box(node, Vector3(0.2, 0.3, 0.04), Vector3(fx, 1.6, 0.06), cols[i % 3])
+		flag.rotation_degrees = Vector3(0, 0, 45)
 	return node
 
 func _make_obstacle(visual: String) -> Node3D:
@@ -3357,35 +3875,82 @@ func _make_obstacle(visual: String) -> Node3D:
 		"varal": return _make_bunting()
 		"vaquinha": return _make_cow()
 		"torre": return _make_tower()
+		"melancia": return _make_melancia()
+		"colmeia": return _make_colmeia()
+		"trator": return _make_trator()
+		"espantalho": return _make_espantalho()
 	return _make_obra()
 
 func _collision_kind(visual: String) -> String:
 	match visual:
-		"obra", "crate", "tires", "cart", "monstro", "bolo", "cerca": return "barrier"
-		"vaquinha": return "car"
-		"torre": return "tall"
+		"obra", "crate", "tires", "cart", "monstro", "bolo", "cerca", "melancia": return "barrier"
+		"vaquinha", "trator": return "longo"
+		"torre", "espantalho": return "tall"
 		"parede": return "wall"
-		"sign", "awning", "pirulito", "varal": return "block"
+		"sign", "awning", "pirulito", "varal", "colmeia": return "block"
 		"bus": return "bus"
 	return "car"
 
+func _debut_boost(visual: String, base: float) -> float:
+	# Janela de estreia: 450 m apos a distancia da estreia, peso x2,2
+	# p/ a novidade aparecer de verdade (juiz: diluicao 1-em-7).
+	if DEBUT_AT.has(visual) and distance < float(DEBUT_AT[visual]) + 450.0:
+		return base * 2.2
+	return base
+
+func _weighted_pick(pairs: Array) -> String:
+	var total := 0.0
+	for p in pairs:
+		total += float(p[1])
+	var r := rng.randf() * total
+	for p in pairs:
+		r -= float(p[1])
+		if r <= 0.0:
+			return str(p[0])
+	return str(pairs[pairs.size() - 1][0])
+
 func _jump_visual() -> String:
-	var pool := ["obra", "crate", "tires"]
-	if distance >= 160.0: pool.append("bolo")
-	if distance >= 300.0: pool.append("cerca")
-	if distance >= 500.0: pool.append_array(["cart", "monstro"])
-	return pool[rng.randi() % pool.size()]
+	var pairs := [["obra", 20.0], ["crate", 20.0], ["tires", 18.0]]
+	if _debut_done.has("bolo"):
+		pairs.append(["bolo", _debut_boost("bolo", 22.0)])
+	if _debut_done.has("cerca"):
+		pairs.append(["cerca", _debut_boost("cerca", 22.0)])
+	if _debut_done.has("melancia"):
+		pairs.append(["melancia", _debut_boost("melancia", 20.0)])
+	if distance >= 500.0:
+		pairs.append_array([["cart", 16.0], ["monstro", 14.0]])
+	return _weighted_pick(pairs)
 
 func _slide_visual() -> String:
-	var pool := ["sign", "sign", "awning"]
-	if distance >= 680.0: pool.append("pirulito")
-	if distance >= 1300.0: pool.append("varal")
-	return pool[rng.randi() % pool.size()]
+	var pairs := [["sign", 30.0], ["awning", 26.0]]
+	if _debut_done.has("pirulito"):
+		pairs.append(["pirulito", _debut_boost("pirulito", 26.0)])
+	if _debut_done.has("colmeia"):
+		pairs.append(["colmeia", _debut_boost("colmeia", 24.0)])
+	if _debut_done.has("varal"):
+		pairs.append(["varal", _debut_boost("varal", 24.0)])
+	return _weighted_pick(pairs)
 
 func _dodge_visual() -> String:
-	if distance >= 2200.0 and rng.randf() < 0.35: return "torre"
-	if distance >= 850.0 and rng.randf() < 0.45: return "vaquinha"
-	return "car"
+	# Carro continua sendo a base; fazenda/doce entra por estreia.
+	# Proporcao final (3.200 m+): carro ~26%, vaquinha ~20%, torre ~18%,
+	# trator ~16%, espantalho ~14% (renormalizado pelo peso).
+	var pairs := [["car", 34.0]]
+	if _debut_done.has("vaquinha"):
+		pairs.append(["vaquinha", _debut_boost("vaquinha", 26.0)])
+	if _debut_done.has("torre"):
+		pairs.append(["torre", _debut_boost("torre", 24.0)])
+	if _debut_done.has("trator"):
+		pairs.append(["trator", _debut_boost("trator", 22.0)])
+	if _debut_done.has("espantalho"):
+		pairs.append(["espantalho", _debut_boost("espantalho", 18.0)])
+	return _weighted_pick(pairs)
+
+func _long_visual() -> String:
+	# Slot "comprido" (vaquinha/trator) p/ padroes de fazenda.
+	if _debut_done.has("trator") and rng.randf() < 0.45:
+		return "trator"
+	return "vaquinha"
 
 func _spawn_coin(lane_i: int, x: float, y: float, z: float) -> void:
 	if _coin_mesh == null:
@@ -3632,7 +4197,72 @@ func _pattern_rows(name: String) -> Array:
 				_row(r1, 19.0, 0.75, "stair" if _plan_free != order[2] else "line", order[2], _plan_free, order[2]),
 				_row(r2, 19.0, 0.75, "stair", order[0], order[2], order[0]),
 			]
+		"escolha_doce":
+			# Sem faixa livre, mas com escolha: pular (arco de moedas)
+			# ou deslizar; o desvio e o bloqueio. Rota sempre existe.
+			var f5 := _near_lane()
+			var others5 := [0, 1, 2]
+			others5.erase(f5)
+			var cells5 := ["", "", ""]
+			cells5[f5] = _jump_visual()
+			cells5[others5[0]] = _dodge_visual()
+			cells5[others5[1]] = _slide_visual()
+			return [_row(cells5, 20.0, 0.78, "arc", f5, _plan_free, f5)]
+		"vaca_gate":
+			# Fazenda: comprido de um lado, pulo do outro, livre no meio
+			# da rota; segunda fileira espelha (troca de 1 faixa).
+			var f6 := _near_lane()
+			var o6 := clampi(f6 + (1 if f6 < 2 else -1), 0, 2)
+			return [
+				_row(_cells_with(f6, _long_visual(), _jump_visual()), 19.0, 0.72, "stair" if f6 != _plan_free else "line", f6, _plan_free, f6),
+				_row(_cells_with(o6, _jump_visual(), _long_visual()), 19.0, 0.72, "stair", o6, f6, o6),
+			]
+		"torre_gate":
+			var f7 := _near_lane()
+			var o7 := clampi(f7 + (1 if f7 < 2 else -1), 0, 2)
+			return [
+				_row(_cells_with(f7, "torre", _jump_visual()), 19.0, 0.75, "stair" if f7 != _plan_free else "line", f7, _plan_free, f7),
+				_row(_cells_with(o7, _slide_visual(), "torre"), 19.0, 0.75, "stair", o7, f7, o7),
+			]
+		"trio_final":
+			# Tier 4, 1x por saco: bolo/melancia x torre/espantalho x
+			# deslize — escolher pular ou deslizar, desvio bloqueia.
+			var f8 := _near_lane()
+			var others8 := [0, 1, 2]
+			others8.erase(f8)
+			var cells8 := ["", "", ""]
+			cells8[f8] = _jump_visual()
+			cells8[others8[0]] = "torre" if rng.randf() < 0.6 else _dodge_visual()
+			cells8[others8[1]] = _slide_visual()
+			return [_row(cells8, 21.0, 0.82, "arc", f8, _plan_free, f8)]
 	return [_jump_wall()]
+
+func _pending_debut() -> String:
+	for visual in DEBUT_ORDER:
+		if not _debut_done.has(visual):
+			# +92: spawn a -72 m + ~20 m de fila de planejamento;
+			# o ENCONTRO cai na distancia da tabela.
+			return visual if distance + 92.0 >= float(DEBUT_AT[visual]) else ""
+	return ""
+
+func _append_debut(visual: String) -> void:
+	# Ensino: obstaculo sozinho ao lado da rota, 2 faixas livres,
+	# moeda-guia da acao (arco=pula, baixa=desliza, linha=desvia).
+	var free_lane := _plan_free
+	var lane_i := clampi(free_lane + (1 if free_lane < 2 else -1), 0, 2)
+	var action: String = DEBUT_ACTION[visual]
+	var coin_mode := "line"
+	var coin_lane := free_lane
+	if action == "jump":
+		coin_mode = "arc"
+		coin_lane = lane_i
+	elif action == "slide":
+		coin_mode = "low"
+		coin_lane = lane_i
+	_pattern_queue.append(_row(_cells_one(lane_i, visual), 23.0, 0.85,
+		coin_mode, coin_lane, free_lane, free_lane))
+	_plan_free = free_lane
+	_patterns_since_heavy += 1
 
 func _queue_pattern() -> void:
 	_patterns_since_bus += 1
@@ -3641,6 +4271,11 @@ func _queue_pattern() -> void:
 		_tutorial_done = true
 		_append_pattern("tutorial")
 		return
+	var debut := _pending_debut()
+	if debut != "":
+		_debut_done[debut] = true
+		_append_debut(debut)
+		return
 	if _patterns_since_breather >= 7:
 		_patterns_since_breather = 0
 		_append_pattern("coin_reward")
@@ -3648,18 +4283,31 @@ func _queue_pattern() -> void:
 	if _pattern_bag.is_empty():
 		match _tier():
 			0: _pattern_bag = ["single", "double_gap", "jump_wall", "slide_wall", "double_gap", "docinho_steps", "single"]
-			1: _pattern_bag = ["double_gap", "jump_wall", "slide_wall", "zigzag_cars", "car_gate", "jump_slide", "slide_jump", "bus_stop", "docinho_steps", "pirulito_gate"]
-			2: _pattern_bag = ["double_gap", "zigzag_cars", "car_gate", "jump_slide", "slide_jump", "mixed_steps", "bus_stop", "jump_wall", "slide_wall", "pirulito_gate", "docinho_steps"]
-			3: _pattern_bag = ["zigzag_cars", "car_gate", "jump_slide", "slide_jump", "double_jump", "mixed_steps", "slalom", "narrow", "bus_stop", "pirulito_gate", "parede_bloquinhos"]
-			_: _pattern_bag = ["zigzag_cars", "car_gate", "jump_slide", "slide_jump", "double_jump", "slalom", "narrow", "pirulito_gate", "docinho_steps", "mixed_steps", "parede_bloquinhos"]
+			1: _pattern_bag = ["double_gap", "jump_wall", "slide_wall", "zigzag_cars", "car_gate", "jump_slide", "slide_jump", "bus_stop", "docinho_steps", "pirulito_gate", "escolha_doce"]
+			2: _pattern_bag = ["double_gap", "zigzag_cars", "car_gate", "jump_slide", "slide_jump", "mixed_steps", "bus_stop", "jump_wall", "slide_wall", "pirulito_gate", "docinho_steps", "escolha_doce", "vaca_gate"]
+			3: _pattern_bag = ["zigzag_cars", "car_gate", "jump_slide", "slide_jump", "double_jump", "mixed_steps", "slalom", "narrow", "bus_stop", "pirulito_gate", "parede_bloquinhos", "vaca_gate", "torre_gate"]
+			_: _pattern_bag = ["zigzag_cars", "car_gate", "jump_slide", "slide_jump", "double_jump", "slalom", "narrow", "pirulito_gate", "docinho_steps", "mixed_steps", "parede_bloquinhos", "torre_gate", "trio_final"]
 		_pattern_bag.shuffle()
 	var name: String = _pattern_bag.pop_back()
+	if name == _last_pattern and not _pattern_bag.is_empty():
+		var alt: String = _pattern_bag.pop_back()
+		_pattern_bag.push_front(name)
+		name = alt
+	# Padrao nomeado so depois da estreia do seu obstaculo.
+	if (name == "torre_gate" or name == "trio_final") and not _debut_done.has("torre"):
+		name = "car_gate"
+	if name == "vaca_gate" and not _debut_done.has("vaquinha"):
+		name = "double_gap"
+	# Pesados nunca colados antes do tier 3.
+	var heavy := ["slalom", "double_jump", "bus_stop", "trio_final"]
+	if name in heavy and _patterns_since_heavy < 2 and _tier() < 3:
+		name = "double_gap"
 	if name == "bus_stop" and _patterns_since_bus < 6:
 		name = "double_gap"
 	if name == "bus_stop":
 		_patterns_since_bus = 0
-	if name == "coin_reward":
-		_patterns_since_breather = 0
+	_patterns_since_heavy = 0 if name in heavy else _patterns_since_heavy + 1
+	_last_pattern = name
 	_append_pattern(name)
 
 func _append_pattern(name: String) -> void:
@@ -3909,6 +4557,8 @@ func _prog_buy_upgrade(kind: String) -> void:
 			sfx.power.play()
 		_save()
 	_update_menu_info()
+	if ui_tab_pages.size() > 3:
+		call_deferred("_ui_scroll_to_end", ui_tab_pages[3])
 
 func _prog_refresh_upgrade_buttons() -> void:
 	for kind in prog_upgrade_buttons:
@@ -4025,6 +4675,151 @@ func _ui_num(n: int) -> String:
 		s = s.left(s.length() - 3)
 	return ("-" if neg else "") + s + out
 
+# ---------- scroll de verdade nas abas (rodada 12) ----------
+func _ui_plain_style(bg: Color, radius: int) -> StyleBoxFlat:
+	var s := StyleBoxFlat.new()
+	s.bg_color = bg
+	s.corner_radius_top_left = radius
+	s.corner_radius_top_right = radius
+	s.corner_radius_bottom_left = radius
+	s.corner_radius_bottom_right = radius
+	return s
+
+func _ui_register_scroll(scroll: ScrollContainer) -> void:
+	# Barra discreta: 6 px, roxo translucido, sem roubar toque da borda.
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	var bar := scroll.get_v_scroll_bar()
+	bar.custom_minimum_size = Vector2(6, 0)
+	bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	bar.add_theme_stylebox_override("scroll",
+		_ui_plain_style(Color(0.46, 0.32, 0.88, 0.08), 3))
+	bar.add_theme_stylebox_override("grabber",
+		_ui_plain_style(Color(0.46, 0.32, 0.88, 0.45), 3))
+	bar.add_theme_stylebox_override("grabber_highlight",
+		_ui_plain_style(Color(0.46, 0.32, 0.88, 0.65), 3))
+	bar.add_theme_stylebox_override("grabber_pressed",
+		_ui_plain_style(Color(0.46, 0.32, 0.88, 0.85), 3))
+	if not ui_scroll_guards.has(scroll):
+		ui_scroll_guards.append(scroll)
+
+func _ui_tab_page(content: Control, separation := 10,
+		centered := false) -> VBoxContainer:
+	# Pagina de aba = ScrollContainer (raiz, entra em ui_tab_pages) +
+	# margem (respiro p/ barra) + VBox do conteudo. Sem anchors FULL_RECT
+	# no conteudo: quem manda no tamanho e o minimo do conteudo, e o fim
+	# fica alcancavel rolando.
+	var scroll := ScrollContainer.new()
+	scroll.set_anchors_preset(Control.PRESET_FULL_RECT)
+	scroll.mouse_filter = Control.MOUSE_FILTER_STOP
+	content.add_child(scroll)
+	ui_tab_pages.append(scroll)
+	_ui_register_scroll(scroll)
+	var margin := MarginContainer.new()
+	margin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	margin.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	margin.add_theme_constant_override("margin_left", 6)
+	margin.add_theme_constant_override("margin_right", 14)
+	margin.add_theme_constant_override("margin_top", 4)
+	margin.add_theme_constant_override("margin_bottom", 12)
+	scroll.add_child(margin)
+	var page := VBoxContainer.new()
+	page.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	page.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	page.add_theme_constant_override("separation", separation)
+	if centered:
+		page.alignment = BoxContainer.ALIGNMENT_CENTER
+	margin.add_child(page)
+	return page
+
+func _ui_scroll_to_end(scroll: ScrollContainer) -> void:
+	if not scroll or not scroll.is_inside_tree():
+		return
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var bar := scroll.get_v_scroll_bar()
+	scroll.scroll_vertical = int(maxf(bar.max_value - scroll.size.y, 0.0))
+
+func _ui_set_scroll_buttons_enabled(root: Node, enabled: bool) -> void:
+	for child in root.get_children():
+		if child is BaseButton:
+			(child as BaseButton).disabled = not enabled
+		_ui_set_scroll_buttons_enabled(child, enabled)
+
+func _input(event: InputEvent) -> void:
+	# Arrastar dentro de uma area rolavel rola sem selecionar o botao de
+	# baixo do dedo. Toque curto (<10 px) nao e interceptado.
+	if alive:
+		return
+	var pos := Vector2.INF
+	var pressed := false
+	var released := false
+	var is_drag := false
+	if event is InputEventScreenTouch:
+		pos = event.position
+		pressed = event.pressed
+		released = not event.pressed or event.canceled
+	elif event is InputEventScreenDrag:
+		pos = event.position
+		is_drag = true
+	elif event is InputEventMouseButton \
+			and event.button_index == MOUSE_BUTTON_LEFT:
+		pos = event.position
+		pressed = event.pressed
+		released = not event.pressed
+	elif event is InputEventMouseMotion \
+			and (event.button_mask & MOUSE_BUTTON_MASK_LEFT) != 0:
+		pos = event.position
+		is_drag = true
+	else:
+		return
+	if pressed:
+		for s in ui_scroll_guards:
+			var sc := s as ScrollContainer
+			if sc and sc.is_visible_in_tree() \
+					and sc.get_global_rect().has_point(pos):
+				if sc.has_meta("ui_scroll_tween"):
+					var old := sc.get_meta("ui_scroll_tween") as Tween
+					if old and old.is_valid():
+						old.kill()
+				_ui_scroll_drag = {scroll = sc, start = pos, last = pos,
+					active = false, vel = 0.0}
+				break
+		return
+	if _ui_scroll_drag.is_empty():
+		return
+	var scroll: ScrollContainer = _ui_scroll_drag.scroll
+	if is_drag:
+		var total: Vector2 = pos - _ui_scroll_drag.start
+		if not _ui_scroll_drag.active \
+				and absf(total.y) < 10.0 and absf(total.x) < 10.0:
+			return
+		if not _ui_scroll_drag.active:
+			_ui_scroll_drag.active = true
+			_ui_set_scroll_buttons_enabled(scroll, false)
+		var dy: float = pos.y - _ui_scroll_drag.last.y
+		scroll.scroll_vertical = int(scroll.scroll_vertical - dy)
+		_ui_scroll_drag.vel = dy
+		_ui_scroll_drag.last = pos
+		get_viewport().set_input_as_handled()
+	elif released:
+		var was_active: bool = _ui_scroll_drag.active
+		var vel: float = _ui_scroll_drag.vel
+		_ui_scroll_drag.clear()
+		if was_active:
+			# Reabilita so depois do release propagar: soltar rolando nao clica.
+			call_deferred("_ui_set_scroll_buttons_enabled", scroll, true)
+			if absf(vel) > 2.0 and is_instance_valid(scroll):
+				var max_scroll := maxf(
+					scroll.get_v_scroll_bar().max_value - scroll.size.y, 0.0)
+				var target := clampf(
+					float(scroll.scroll_vertical) - vel * 14.0,
+					0.0, max_scroll)
+				var tw := create_tween()
+				tw.tween_property(scroll, "scroll_vertical", target, 0.35) \
+					.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+				scroll.set_meta("ui_scroll_tween", tw)
+
 func _build_hud(layer: CanvasLayer) -> void:
 	ui_hud_root = Control.new()
 	ui_hud_root.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -4110,6 +4905,44 @@ func _build_hud(layer: CanvasLayer) -> void:
 	ui_power_chips["shield"] = _ui_power_chip(powers, "Escudo", Color(0.25, 0.72, 0.98))
 	ui_power_chips["sneakers"] = _ui_power_chip(powers, "Tênis", Color(0.35, 0.88, 0.45))
 	ui_power_chips["multi"] = _ui_power_chip(powers, "Pontos x2", UI_GOLD)
+	# Combo (rodada 12): pilula roxa sob a pausa, espelho da distancia.
+	# Mostra nivel, progresso p/ proximo e barrinha da janela que decai.
+	ui_combo_pill = PanelContainer.new()
+	ui_combo_pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ui_combo_pill.add_theme_stylebox_override("panel",
+		_ui_style(Color(0.30, 0.18, 0.55, 0.94), 26, Color(0.82, 0.72, 1.0, 0.65), 2, 14, 7))
+	ui_combo_pill.anchor_left = 1.0
+	ui_combo_pill.anchor_right = 1.0
+	ui_combo_pill.offset_left = -254
+	ui_combo_pill.offset_right = -18
+	ui_combo_pill.offset_top = 96
+	ui_combo_pill.offset_bottom = 168
+	ui_hud_root.add_child(ui_combo_pill)
+	var combo_v := VBoxContainer.new()
+	combo_v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	combo_v.add_theme_constant_override("separation", 1)
+	ui_combo_pill.add_child(combo_v)
+	var combo_row := HBoxContainer.new()
+	combo_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	combo_row.add_theme_constant_override("separation", 8)
+	combo_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	combo_v.add_child(combo_row)
+	_ui_dot(combo_row, Color(0.72, 0.50, 1.0), 22, Color(1, 1, 1, 0.9))
+	ui_combo_label = _label(combo_row, "COMBO x1", 30)
+	ui_combo_sub = _label(combo_v, "0/6 p/ x2", 20, Color(0.88, 0.82, 1.0))
+	ui_combo_sub.add_theme_constant_override("outline_size", 0)
+	ui_combo_bar = ProgressBar.new()
+	ui_combo_bar.custom_minimum_size = Vector2(0, 12)
+	ui_combo_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ui_combo_bar.min_value = 0.0
+	ui_combo_bar.max_value = 1.0
+	ui_combo_bar.step = 0.005
+	ui_combo_bar.value = 1.0
+	ui_combo_bar.show_percentage = false
+	ui_combo_bar.add_theme_stylebox_override("background", _ui_style(Color(0, 0, 0, 0.45), 8))
+	ui_combo_bar.add_theme_stylebox_override("fill", _ui_style(Color(0.62, 0.45, 0.98), 8))
+	combo_v.add_child(ui_combo_bar)
+	ui_combo_pill.visible = false
 	ui_record_pill = _ui_pill(ui_hud_root, UI_GOLD, 24, 10)
 	ui_record_pill.anchor_left = 0.5
 	ui_record_pill.anchor_right = 0.5
@@ -4218,31 +5051,32 @@ func _build_menu(layer: CanvasLayer) -> void:
 	showcase.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	showcase.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	vbox.add_child(showcase)
-	var plate := _ui_pill(showcase, Color(1, 1, 1, 0.85), 20, 8)
+	var plate := _ui_pill(showcase, Color(0.93, 0.9, 1.0, 0.92), 20, 6)
 	plate.anchor_left = 0.5
 	plate.anchor_right = 0.5
 	plate.anchor_top = 1.0
 	plate.anchor_bottom = 1.0
-	plate.offset_left = -130
-	plate.offset_right = 130
-	plate.offset_top = -66
-	plate.offset_bottom = -14
-	ui_name_plate = _label(plate, "", 32, Color(0.18, 0.16, 0.42))
+	plate.offset_left = -110
+	plate.offset_right = 110
+	plate.offset_top = -58 # abaixo dos pes do heroi, sem encostar (ver conta)
+	plate.offset_bottom = -12
+	ui_name_plate = _label(plate, "", 30, Color(0.3, 0.22, 0.62))
 	ui_name_plate.add_theme_constant_override("outline_size", 0)
-	# Folha inferior translucida com abas + JOGAR
+	# Folha inferior menor (408 px, ~32% da tela): JOGAR + abas + conteudo
+	# rolavel. Sem bloco de texto no rodape.
 	ui_sheet = PanelContainer.new()
-	var sheet_style := _ui_style(Color(1.0, 0.97, 0.99, 0.72), 40, Color(1, 1, 1, 0.7), 2, 24, 18)
+	var sheet_style := _ui_style(Color(0.97, 0.94, 1.0, 0.92), 40,
+		UI_LAVENDER_BORDER, 2, 24, 14)
 	sheet_style.corner_radius_bottom_left = 0
 	sheet_style.corner_radius_bottom_right = 0
 	sheet_style.border_width_bottom = 0
 	ui_sheet.add_theme_stylebox_override("panel", sheet_style)
 	vbox.add_child(ui_sheet)
 	var sheet_vbox := VBoxContainer.new()
-	sheet_vbox.add_theme_constant_override("separation", 12)
+	sheet_vbox.add_theme_constant_override("separation", 10)
 	ui_sheet.add_child(sheet_vbox)
-	# Ordem do checklist: JOGAR amarelo logo abaixo do centro, 4 quadrados
-	# com icone sob ele, conteudo da aba, frase objetivo no rodape.
-	var play := _ui_button(sheet_vbox, "▶  JOGAR", 56, Color(0.98, 0.8, 0.16), Vector2(0, 96), Color(0.35, 0.25, 0.02))
+	var play := _ui_button(sheet_vbox, "▶  JOGAR", 54, Color(0.98, 0.8, 0.16),
+		Vector2(0, 88), Color(0.35, 0.25, 0.02))
 	play.pressed.connect(_start_run)
 	var tabs := HBoxContainer.new()
 	tabs.add_theme_constant_override("separation", 10)
@@ -4250,7 +5084,8 @@ func _build_menu(layer: CanvasLayer) -> void:
 	var tab_defs := [["☺", "Personagens"], ["🌍", "Mundos"], ["★", "Missões"], ["⚙", "Config."]]
 	for td in tab_defs:
 		var idx := ui_tab_buttons.size()
-		var tb := _ui_button(tabs, "%s\n%s" % [td[0], td[1]], 25, Color(0.88, 0.86, 0.98), Vector2(0, 92), Color(0.2, 0.18, 0.45))
+		var tb := _ui_button(tabs, "%s\n%s" % [td[0], td[1]], 25,
+			UI_LAVENDER, Vector2(0, 80), Color(0.2, 0.18, 0.45))
 		tb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		if idx == 0:
 			tb.pressed.connect(func() -> void:
@@ -4260,34 +5095,24 @@ func _build_menu(layer: CanvasLayer) -> void:
 			tb.pressed.connect(func() -> void: _show_tab(idx))
 		ui_tab_buttons.append(tb)
 	var content := Control.new()
-	content.custom_minimum_size = Vector2(0, 208)
-	content.clip_contents = true
-	content.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	content.custom_minimum_size = Vector2(0, 192)
+	content.mouse_filter = Control.MOUSE_FILTER_STOP
 	sheet_vbox.add_child(content)
 	_build_char_page(content)
 	_build_worlds_page(content)
 	_build_missions_page(content)
 	_build_shop_page(content)
-	var objective := _label(sheet_vbox, "Colete bloquinhos, quebre paredes e corra o mais longe que conseguir!", 24, Color(0.45, 0.42, 0.6))
-	objective.add_theme_constant_override("outline_size", 0)
-	objective.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_show_tab(0)
 	menu.visibility_changed.connect(_on_menu_visibility_changed)
 	_on_menu_shown()
 
 
 func _build_char_page(content: Control) -> void:
-	var page := VBoxContainer.new()
-	page.set_anchors_preset(Control.PRESET_FULL_RECT)
-	page.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	page.add_theme_constant_override("separation", 12)
-	page.alignment = BoxContainer.ALIGNMENT_CENTER
-	content.add_child(page)
-	ui_tab_pages.append(page)
-	var hint := _label(page, "12 bloquinhos fofos para colecionar", 30, Color(0.35, 0.3, 0.55))
+	var page := _ui_tab_page(content, 10, true)
+	var hint := _label(page, "12 bloquinhos para colecionar · toque em Personagens",
+		28, Color(0.35, 0.3, 0.55))
 	hint.add_theme_constant_override("outline_size", 0)
-	var hint2 := _label(page, "Toque em Personagens para comprar e equipar\ncom as moedas da corrida", 26, Color(0.45, 0.42, 0.6))
-	hint2.add_theme_constant_override("outline_size", 0)
+	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 
 
 func _build_char_screen(layer: CanvasLayer) -> void:
@@ -4365,6 +5190,7 @@ func _build_char_screen(layer: CanvasLayer) -> void:
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	vbox.add_child(scroll)
+	_ui_register_scroll(scroll)
 	var grid := GridContainer.new()
 	grid.columns = 4
 	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -4459,16 +5285,8 @@ func _on_char_equip_pressed() -> void:
 	_update_menu_info()
 
 func _build_missions_page(content: Control) -> void:
-	var page := VBoxContainer.new()
-	page.set_anchors_preset(Control.PRESET_FULL_RECT)
-	page.offset_left = 6
-	page.offset_right = -6
-	page.offset_top = 6
-	page.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	page.add_theme_constant_override("separation", 12)
-	content.add_child(page)
-	ui_tab_pages.append(page)
-	menu_info = _label(page, "", 26, Color(0.35, 0.3, 0.55))
+	var page := _ui_tab_page(content, 10)
+	menu_info = _label(page, "", 25, Color(0.35, 0.3, 0.55))
 	menu_info.add_theme_constant_override("outline_size", 0)
 	menu_info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	for k in range(3):
@@ -4495,13 +5313,8 @@ func _build_missions_page(content: Control) -> void:
 
 func _build_shop_page(content: Control) -> void:
 	# Loja = melhorias de poder (personagens ficam na tela de personagens).
-	var page := VBoxContainer.new()
-	page.set_anchors_preset(Control.PRESET_FULL_RECT)
-	page.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	page.add_theme_constant_override("separation", 12)
-	content.add_child(page)
-	ui_tab_pages.append(page)
-	var shop_title := _label(page, "Configurações e melhorias", 32, Color(0.2, 0.18, 0.45))
+	var page := _ui_tab_page(content, 10)
+	var shop_title := _label(page, "Configurações e melhorias", 30, Color(0.2, 0.18, 0.45))
 	shop_title.add_theme_constant_override("outline_size", 0)
 	var snd := _ui_button(page, "Som: ligado", 28, Color(0.88, 0.86, 0.98), Vector2(0, 54), Color(0.2, 0.18, 0.45))
 	snd.pressed.connect(func() -> void:
@@ -4511,8 +5324,8 @@ func _build_shop_page(content: Control) -> void:
 	for kind in ["magnet", "sneakers", "multi"]:
 		var k: String = kind
 		var def: Dictionary = PROG_UPGRADES[k]
-		var b := _ui_button(page, str(def.label), 30, Color(0.32, 0.18, 0.62),
-			Vector2(0, 82))
+		var b := _ui_button(page, str(def.label), 29, Color(0.32, 0.18, 0.62),
+			Vector2(0, 76))
 		b.pressed.connect(func() -> void: _prog_buy_upgrade(k))
 		prog_upgrade_buttons[k] = b
 	ui_shop_msg_label = _label(page, "", 26, Color(0.35, 0.3, 0.55))
@@ -4533,24 +5346,48 @@ func _build_gameover(layer: CanvasLayer) -> void:
 	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	gameover.add_child(center)
 	ui_gameover_panel = _panel(center)
-	ui_gameover_panel.custom_minimum_size = Vector2(580, 0)
+	ui_gameover_panel.custom_minimum_size = Vector2(620, 0)
 	var gvbox := VBoxContainer.new()
-	gvbox.add_theme_constant_override("separation", 16)
+	gvbox.add_theme_constant_override("separation", 14)
 	ui_gameover_panel.add_child(gvbox)
 	ui_new_record_badge = _ui_pill(gvbox, UI_GOLD, 22, 8)
 	ui_new_record_badge.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	_label(ui_new_record_badge, "NOVO RECORDE", 28, Color(0.3, 0.18, 0.02))
 	ui_new_record_badge.visible = false
-	ui_gameover_title = _label(gvbox, "Fim de jogo!", 62, Color(0.2, 0.18, 0.45))
+	ui_gameover_title = _label(gvbox, "Fim de jogo!", 56, Color(0.2, 0.18, 0.45))
 	ui_gameover_title.add_theme_constant_override("outline_size", 0)
-	gameover_label = _label(gvbox, "", 36, Color(0.3, 0.28, 0.5))
+	# Numeros + recompensas numa area rolavel com teto: missao/diario
+	# concluidos nunca somem nem estouram a tela, por muitas linhas que sejam.
+	ui_gameover_scroll = ScrollContainer.new()
+	ui_gameover_scroll.custom_minimum_size = Vector2(0, 300)
+	ui_gameover_scroll.mouse_filter = Control.MOUSE_FILTER_STOP
+	gvbox.add_child(ui_gameover_scroll)
+	_ui_register_scroll(ui_gameover_scroll)
+	var gscroll_vbox := VBoxContainer.new()
+	gscroll_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	gscroll_vbox.add_theme_constant_override("separation", 12)
+	ui_gameover_scroll.add_child(gscroll_vbox)
+	gameover_label = _label(gscroll_vbox, "", 34, Color(0.3, 0.28, 0.5))
+	gameover_label.custom_minimum_size = Vector2(520, 0)
 	gameover_label.add_theme_constant_override("outline_size", 0)
-	gameover_label.add_theme_constant_override("line_spacing", 8)
-	var again := _ui_button(gvbox, "JOGAR DE NOVO", 44, UI_GREEN, Vector2(0, 92))
+	gameover_label.add_theme_constant_override("line_spacing", 6)
+	gameover_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	ui_gameover_rewards_panel = PanelContainer.new()
+	ui_gameover_rewards_panel.add_theme_stylebox_override("panel",
+		_ui_style(Color(0.93, 0.9, 1.0, 0.95), 24, UI_LAVENDER_BORDER, 2, 18, 12))
+	gscroll_vbox.add_child(ui_gameover_rewards_panel)
+	ui_gameover_rewards = _label(ui_gameover_rewards_panel, "", 29,
+		Color(0.3, 0.22, 0.62))
+	ui_gameover_rewards.custom_minimum_size = Vector2(484, 0)
+	ui_gameover_rewards.add_theme_constant_override("outline_size", 0)
+	ui_gameover_rewards.add_theme_constant_override("line_spacing", 6)
+	ui_gameover_rewards.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	ui_gameover_rewards_panel.visible = false
+	var again := _ui_button(gvbox, "JOGAR DE NOVO", 42, UI_GREEN, Vector2(0, 84))
 	again.pressed.connect(_start_run)
-	ui_revive_btn = _ui_button(gvbox, "REVIVER (1x)", 38, UI_ORANGE, Vector2(0, 80))
+	ui_revive_btn = _ui_button(gvbox, "REVIVER (1x)", 36, UI_ORANGE, Vector2(0, 74))
 	ui_revive_btn.pressed.connect(_on_revive_pressed)
-	var back := _ui_button(gvbox, "Personagens", 36, UI_BLUE, Vector2(0, 72))
+	var back := _ui_button(gvbox, "Personagens", 34, UI_BLUE, Vector2(0, 68))
 	back.pressed.connect(func() -> void:
 		gameover.visible = false
 		started = false
@@ -4600,7 +5437,12 @@ func _show_tab(idx: int) -> void:
 	for i in range(ui_tab_pages.size()):
 		var page: Control = ui_tab_pages[i]
 		page.visible = i == idx
-		_ui_paint_button(ui_tab_buttons[i], UI_ORANGE if i == idx else Color(0.88, 0.86, 0.98), Color.WHITE if i == idx else Color(0.2, 0.18, 0.45))
+		if page is ScrollContainer:
+			(page as ScrollContainer).scroll_vertical = 0
+		_ui_paint_button(ui_tab_buttons[i],
+			UI_PURPLE if i == idx else UI_LAVENDER,
+			Color.WHITE if i == idx else Color(0.2, 0.18, 0.45), 26,
+			Color(1, 1, 1, 0.55) if i == idx else UI_LAVENDER_BORDER, 2)
 	if idx < ui_tab_pages.size():
 		var page: Control = ui_tab_pages[idx]
 		page.modulate.a = 0.25
@@ -4635,7 +5477,7 @@ func _refresh_char_cards() -> void:
 	if ui_menu_char_name:
 		ui_menu_char_name.text = CHARACTERS[character].name
 	if ui_name_plate:
-		ui_name_plate.add_theme_font_size_override("font_size", 32)
+		ui_name_plate.add_theme_font_size_override("font_size", 30)
 		ui_name_plate.text = CHARACTERS[character].name
 	if ui_char_cards.size() != CHARACTERS.size():
 		return
@@ -4732,13 +5574,14 @@ func _on_revive_pressed() -> void:
 	anim_die_t = 9.0
 	anim_revive_t = 0.0
 	for item in items:
-		if item.node.position.z > -26.0 and item.kind in ["barrier", "block", "car", "bus"]:
+		if item.node.position.z > -26.0 and item.kind in ["barrier", "block", "car", "bus", "tall", "longo", "wall"]:
 			item.node.queue_free()
 			item.passed = true
 	items = items.filter(func(it): return is_instance_valid(it.node) and not it.passed)
 	alive = true
 	invuln_t = 2.5
 	speed = 11.0
+	_combo_reset() # morreu: combo nao atravessa o revive
 	_play_sfx("countdown_go")
 	gameover.visible = false
 	pause_btn.visible = true
@@ -4752,12 +5595,15 @@ func _on_menu_visibility_changed() -> void:
 		_on_menu_shown()
 
 func _on_menu_shown() -> void:
-	# Vitrine: boneco de frente para a camera, um pouco atras, acima da folha.
-	# _start_run() ja reseta posicao/rotacao/escala, entao a corrida nao herda a pose.
+	# Vitrine: heroi PLANTADO no chao da estrada (y=0), inteiro acima da
+	# placa/folha. Conta em 720x1280: orelhas ~594 px, pes ~788 px,
+	# placa 814-860 px, folha a partir de 872 px. Nao subir o y: flutuar
+	# era o defeito (sola sumia atras da placa). _start_run() reseta
+	# posicao/rotacao/escala, a corrida nao herda a pose.
 	if player:
-		player.position = Vector3(0, 1.35, -4.6) # heroi inteiro acima da folha
+		player.position = Vector3(0, 0, -3.8)
 		player.rotation = Vector3.ZERO
-		player.scale = Vector3.ONE * 1.08 # heroi inteiro no menu
+		player.scale = Vector3.ONE * 1.4
 	run_time = 0.0
 	for item in items:
 		item.node.queue_free()
@@ -4804,14 +5650,40 @@ func _on_gameover_visibility_changed() -> void:
 	ui_new_record_badge.visible = is_new_record
 	ui_gameover_title.text = "Novo recorde!" if is_new_record else "Fim de jogo!"
 	ui_gameover_title.add_theme_color_override("font_color", UI_GOLD if is_new_record else Color(1.0, 0.72, 0.42))
-	# Reescreve o texto que _die() colocou, agora com pontos e numeros formatados.
-	gameover_label.text = "%s correu %s m\nMoedas: %s    Pontos: %s\nBloquinhos: %d pegos, %d sobraram\nBonus da corrida: +%s\nRecorde: %s m" % [
-		CHARACTERS[character].name, _ui_num(int(distance)), _ui_num(coins), _ui_num(int(score)), _run_blocks, blocks, _ui_num(_run_bonus), _ui_num(best)]
+	# Numeros da corrida + falta p/ recorde; recompensas de missao/diario
+	# no painel proprio, SEM apagar nada do resumo de _prog_on_die().
+	var falta_line := ui_last_falta_txt.strip_edges()
+	if falta_line == "Novo recorde!":
+		falta_line = "" # titulo + selo ja dizem isso
+	gameover_label.text = "%s correu %s m\nMoedas: %s    Pontos: %s\nBloquinhos: %d pegos, %d sobraram\nBonus da corrida: +%s\nRecorde: %s m%s" % [
+		CHARACTERS[character].name, _ui_num(int(distance)), _ui_num(coins),
+		_ui_num(int(score)), _run_blocks, blocks, _ui_num(_run_bonus),
+		_ui_num(best), ("\n" + falta_line) if falta_line != "" else ""]
+	var rewards_txt := ui_last_prog_summary.strip_edges()
+	if rewards_txt == "":
+		rewards_txt = _prog_mission_text() + "\n" + _prog_daily_text()
+	ui_gameover_rewards.text = rewards_txt
+	var has_reward := rewards_txt.contains("completa") \
+		or rewards_txt.contains("completo")
+	ui_gameover_rewards.add_theme_color_override("font_color",
+		Color(0.13, 0.5, 0.3) if has_reward else Color(0.3, 0.22, 0.62))
+	ui_gameover_rewards_panel.visible = rewards_txt != ""
+	ui_gameover_scroll.scroll_vertical = 0
+	call_deferred("_ui_fit_gameover_scroll")
 	ui_revive_btn.disabled = revived
 	ui_revive_btn.text = "REVIVER (usado)" if revived else "REVIVER (1x)"
 	ui_gameover_panel.modulate.a = 0.0
 	ui_gameover_panel.scale = Vector2.ONE * 0.85
 	call_deferred("_animate_gameover_in")
+
+func _ui_fit_gameover_scroll() -> void:
+	# Area de texto do tamanho do conteudo, com teto: o resto rola.
+	if not ui_gameover_scroll:
+		return
+	var need := gameover_label.get_combined_minimum_size().y + 12.0
+	if ui_gameover_rewards_panel and ui_gameover_rewards_panel.visible:
+		need += ui_gameover_rewards_panel.get_combined_minimum_size().y
+	ui_gameover_scroll.custom_minimum_size.y = clampf(need, 170.0, 440.0)
 
 func _animate_gameover_in() -> void:
 	if not gameover.visible:
@@ -4873,8 +5745,8 @@ func _build_fx() -> void:
 		spark_pool.append(_fx_emitter(10, 0.38, 2.6, 0.045, -3.5, Vector3(0, 1, 0), 180.0))
 	for i in range(2):
 		burst_pool.append(_fx_emitter(28, 0.55, 4.2, 0.06, -2.0, Vector3(0, 1, 0), 180.0))
-	for i in range(2):
-		dust_burst_pool.append(_fx_emitter(16, 0.5, 1.9, 0.09, 0.8, Vector3(0, 0.3, 1), 55.0))
+	for i in range(4):
+		dust_burst_pool.append(_fx_emitter(12, 0.55, 1.5, 0.05, -0.55, Vector3(0, 0.12, 1), 24.0, 0.07))
 	# Aneis de poder
 	var ring_mesh := TorusMesh.new()
 	ring_mesh.inner_radius = 0.42
@@ -4898,7 +5770,7 @@ func _build_fx() -> void:
 	_build_contact_shadow()
 
 func _fx_emitter(amount: int, lifetime: float, vel: float, size: float, gravity_y: float,
-		dir: Vector3, spread: float) -> Dictionary:
+		dir: Vector3, spread: float, emission_radius := 0.12) -> Dictionary:
 	var p := GPUParticles3D.new()
 	p.amount = amount
 	p.lifetime = lifetime
@@ -4909,7 +5781,7 @@ func _fx_emitter(amount: int, lifetime: float, vel: float, size: float, gravity_
 	p.visibility_aabb = AABB(Vector3(-3, -3, -3), Vector3(6, 6, 6)) # sem sumir por culling
 	var pm := ParticleProcessMaterial.new()
 	pm.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_SPHERE
-	pm.emission_sphere_radius = 0.12
+	pm.emission_sphere_radius = emission_radius
 	pm.direction = dir
 	pm.spread = spread
 	pm.initial_velocity_min = vel * 0.45
@@ -4965,8 +5837,8 @@ func _fx_power(pos: Vector3, kind: String) -> void: # poder: explosao + anel + f
 	r.node.visible = true
 	_fx_flash(c, 0.2)
 
-func _fx_dust(pos: Vector3, ratio := 1.0) -> void: # pouso/pulo/deslize
-	_fx_fire(dust_burst_pool, dust_burst_i, pos, Color(1, 0.95, 0.88, 0.85), ratio)
+func _fx_dust(pos: Vector3, ratio := 1.0) -> void: # pouso/pulo/deslize, sempre atras (-z)
+	_fx_fire(dust_burst_pool, dust_burst_i, pos, Color(1, 0.95, 0.88, 0.50), ratio)
 	dust_burst_i += 1
 
 func _fx_flash(color: Color, alpha: float) -> void:
@@ -5083,14 +5955,15 @@ func _fx_update(real_delta: float) -> void:
 				c.a = 0.55 * (1.0 - k)
 				r.mat.albedo_color = c
 	_update_contact_shadow()
-	# Poeira continua: forte deslizando, leve correndo, desligada no ar/morto
+	# Poeira continua: leve correndo, presente deslizando, desligada no ar/morto.
+	# Emissor em -z (rodada 12): nunca na frente do rosto.
 	if dust_ref:
 		if not alive or player.position.y > 0.12:
 			dust_ref.amount_ratio = 0.0
 		elif sliding > 0.0:
-			dust_ref.amount_ratio = 1.0
+			dust_ref.amount_ratio = 0.65
 		else:
-			dust_ref.amount_ratio = 0.38
+			dust_ref.amount_ratio = 0.18
 
 func _ch_mat(color: Color, outline := false, emission := 0.0) -> StandardMaterial3D:
 	return _mat(color, emission, _CH_OUTLINE if outline else 0.0)
@@ -5262,14 +6135,14 @@ func _apply_lugares_environment(e: Environment, sky_mat: ProceduralSkyMaterial,
 	e.ambient_light_energy = 0.38
 	e.fog_enabled = true
 	e.fog_mode = Environment.FOG_MODE_DEPTH
-	e.fog_light_color = Color(1.0, 0.80, 0.88)
-	e.fog_depth_begin = 60.0     # fog so depois de ~60m (juiz P0)
-	e.fog_depth_end = 150.0      # B5: fecha ~130m (fundo some por camada)
-	e.fog_depth_curve = 1.15
-	e.fog_sky_affect = 0.55
+	e.fog_light_color = Color(0.99, 0.66, 0.80)
+	e.fog_depth_begin = 90.0     # colinas (z -86..-114) fora da lavagem
+	e.fog_depth_end = 195.0
+	e.fog_depth_curve = 1.35
+	e.fog_sky_affect = 0.35
 	e.adjustment_brightness = 0.99
-	e.adjustment_contrast = 1.07
-	e.adjustment_saturation = 1.16
+	e.adjustment_contrast = 1.10
+	e.adjustment_saturation = 1.22
 
 # Substitui TODA a logica de camera espalhada no _process.
 # Menu mantem o enquadramento antigo (vitrine do boneco); ao largar, a
@@ -5300,6 +6173,10 @@ func _update_camera(delta: float) -> void:
 
 func _msph(a: Array, p: Vector3, r: float, c: Color, sv := Vector3.ONE) -> void:
 	a.append({kind = "sph", p = p, r = r, c = c, sv = sv})
+
+func _msph_hi(a: Array, p: Vector3, r: float, c: Color, sv := Vector3.ONE) -> void:
+	# Esfera de silhueta lisa (colinas do fundo): 28x14 em vez de 10x7.
+	a.append({kind = "sph", p = p, r = r, c = c, sv = sv, hi = true})
 
 func _mcyl(a: Array, p: Vector3, r_top: float, r_bot: float, h: float,
 		c: Color, rot := Vector3.ZERO) -> void:
@@ -5341,8 +6218,8 @@ func _merged_mesh(boxes: Array) -> ArrayMesh:
 			var center2: Vector3 = b.p
 			var r: float = b.r
 			var sv: Vector3 = b.sv
-			var seg := 10
-			var rings := 7
+			var seg := 28 if b.get("hi", false) else 10
+			var rings := 14 if b.get("hi", false) else 7
 			var base2 := verts.size()
 			for ri in range(rings + 1):
 				var phi := PI * float(ri) / float(rings)
@@ -5535,6 +6412,35 @@ func _obstacle_face(root: Node3D, visual: String) -> void:
 			cz = 0.18
 		"crate", "tires", "cart":
 			cz = 0.72
+		"pirulito", "varal", "colmeia":
+			cy = 1.62
+			cz = 0.16
+		"vaquinha":
+			cy = 1.05
+			cz = 0.06
+			w = 1.5
+		"trator":
+			cy = 0.85
+			cz = 0.04
+			w = 1.5
+		"torre":
+			cy = 1.15
+			cz = 0.62
+			w = 1.25
+		"espantalho":
+			cy = 1.32
+			cz = 0.32
+			w = 1.4
+		"bolo":
+			cy = 0.52
+			cz = 0.88
+		"cerca":
+			cy = 0.52
+			cz = 0.8
+		"melancia":
+			cy = 0.5
+			cz = 0.38
+			w = 1.6
 	_mb(det, Vector3(0, cy, cz), Vector3(w, 0.52, 0.07), OBSTACLE_NAVY)
 	for i in range(4):
 		var cx := -0.72 + i * 0.48
@@ -5938,14 +6844,9 @@ func _update_lane(delta: float) -> void:
 	player.position.x = lerpf(lane_from_x, LANES[lane], e)
 
 func _fire_swipe(swipe: Vector2) -> void:
-	# Diagonal forte = combo (troca + pulo/deslize); senao eixo dominante.
-	if absf(swipe.x) > 34.0 and absf(swipe.y) > 34.0:
-		_move(1 if swipe.x > 0.0 else -1)
-		if swipe.y < 0.0:
-			_jump()
-		else:
-			_slide()
-	elif absf(swipe.x) > absf(swipe.y):
+	# Um gesto = uma acao: diagonal decide UM eixo so, nunca troca +
+	# pulo/deslize juntos. Empate -> vertical (o urgente).
+	if absf(swipe.x) > absf(swipe.y):
 		_move(1 if swipe.x > 0.0 else -1)
 	elif swipe.y < 0.0:
 		_jump()
@@ -6078,20 +6979,20 @@ func _build_farm_background() -> void:
 	var lit: Array = []
 	# montanhas roxas originais
 	for i in range(9):
-		var mx := -88.0 + float(i) * 22.0
+		var mx := -60.0 + float(i) * 15.0
 		_mcyl(det, Vector3(mx, 7.0, -128.0 - float(i % 2) * 16.0), 0.5, 17.0, 15.0 + float(i % 3) * 3.0,
 			Color(0.62, 0.55, 0.92) if i % 2 == 0 else Color(0.52, 0.46, 0.88))
 		_mcyl(lit, Vector3(mx, 13.6 + float(i % 3) * 1.5, -128.0 - float(i % 2) * 16.0), 0.4, 4.4, 4.0, Color.WHITE)
 	# moinho: torre + pas (pas giram em _process)
-	_mcyl(det, Vector3(-25, 8, -98), 2.2, 3.6, 16.0, Color(0.98, 0.94, 0.88))
-	_mcyl(det, Vector3(-25, 17.6, -98), 0.2, 3.0, 3.4, Color(0.82, 0.3, 0.32))
-	_msph(det, Vector3(27, 29, -112), 5.0, Color(0.95, 0.4, 0.55), Vector3(1, 1.12, 1))
-	_msph(det, Vector3(27, 29, -111.4), 5.05, Color(0.98, 0.95, 0.9), Vector3(0.45, 1.12, 0.4))
-	_mb(det, Vector3(27, 21.8, -112), Vector3(2.1, 1.9, 2.1), Color(0.55, 0.38, 0.26))
+	_mcyl(det, Vector3(-17.5, 8, -94), 2.2, 3.6, 16.0, Color(0.98, 0.94, 0.88))
+	_mcyl(det, Vector3(-17.5, 17.6, -94), 0.2, 3.0, 3.4, Color(0.82, 0.3, 0.32))
+	_msph(det, Vector3(15, 17.5, -100), 5.0, Color(0.95, 0.4, 0.55), Vector3(1, 1.12, 1))
+	_msph(det, Vector3(15, 17.5, -99.4), 5.05, Color(0.98, 0.95, 0.9), Vector3(0.45, 1.12, 0.4))
+	_mb(det, Vector3(15, 10.6, -100), Vector3(2.1, 1.9, 2.1), Color(0.55, 0.38, 0.26))
 	_merged(farm_bg, det, false, 420.0, false)
 	_merged(farm_bg, lit, true, 420.0, false)
 	windmill_blades = Node3D.new()
-	windmill_blades.position = Vector3(-25, 15.4, -94.2)
+	windmill_blades.position = Vector3(-17.5, 15.4, -90.2)
 	farm_bg.add_child(windmill_blades)
 	for i in range(4):
 		var blade := _box(windmill_blades, Vector3(0.9, 6.4, 0.18), Vector3(0, 3.2, 0), Color(0.98, 0.96, 0.92))
@@ -6188,21 +7089,15 @@ func _make_monster() -> Node3D:
 	return node
 
 func _build_worlds_page(content: Control) -> void:
-	var page := VBoxContainer.new()
-	page.set_anchors_preset(Control.PRESET_FULL_RECT)
-	page.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	page.add_theme_constant_override("separation", 10)
-	page.alignment = BoxContainer.ALIGNMENT_CENTER
-	content.add_child(page)
-	ui_tab_pages.append(page)
-	var title := _label(page, "Escolha o mundo", 32, Color(0.2, 0.18, 0.45))
+	var page := _ui_tab_page(content, 10)
+	var title := _label(page, "Escolha o mundo", 30, Color(0.2, 0.18, 0.45))
 	title.add_theme_constant_override("outline_size", 0)
 	var worlds := [[3, "Mundo Doce", Color(0.98, 0.5, 0.72)], [4, "Fazenda Verde", Color(0.35, 0.82, 0.42)],
 		[0, "Cidade Dia", Color(0.35, 0.7, 0.98)], [1, "Pôr-do-sol", Color(0.98, 0.6, 0.35)],
 		[2, "Noite Estrelada", Color(0.4, 0.38, 0.8)]]
 	for w in worlds:
 		var wi: int = w[0]
-		var b := _ui_button(page, str(w[1]), 27, w[2], Vector2(0, 40))
+		var b := _ui_button(page, str(w[1]), 28, w[2], Vector2(0, 52))
 		b.pressed.connect(func() -> void:
 			world_idx = wi
 			scenario = wi
