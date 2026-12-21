@@ -3507,14 +3507,14 @@ func _pattern_rows(name: String) -> Array:
 			var lane_i := _near_lane()
 			var visual := _jump_visual() if rng.randf() < 0.55 else _slide_visual()
 			if tier >= 1 and rng.randf() < 0.3:
-				visual = "car"
+				visual = _dodge_visual()
 			var free_lane := _plan_free
 			if lane_i == free_lane:
 				free_lane = clampi(lane_i + (1 if lane_i < 2 else -1), 0, 2)
 			return [_row(_cells_one(lane_i, visual), 21.0, 0.68, "line", free_lane, _plan_free, free_lane)]
 		"double_gap":
 			var f := _near_lane()
-			var b := "car" if (tier >= 1 and rng.randf() < 0.55) else _slide_visual()
+			var b := _dodge_visual() if (tier >= 1 and rng.randf() < 0.55) else _slide_visual()
 			var mode := "stair" if f != _plan_free else "line"
 			return [_row(_cells_with(f, _jump_visual(), b), 19.0, 0.7, mode, f, _plan_free, f)]
 		"jump_wall":
@@ -3534,20 +3534,20 @@ func _pattern_rows(name: String) -> Array:
 			var f := _near_lane()
 			var f2 := clampi(f + (1 if f == 0 else (-1 if f == 2 else (1 if rng.randf() < 0.5 else -1))), 0, 2)
 			return [
-				_row(_cells_with(f, "car", _jump_visual()), 19.0, 0.7, "stair" if f != _plan_free else "line", f, _plan_free, f),
-				_row(_cells_with(f2, _jump_visual(), "car"), 19.0, 0.7, "stair", f2, f, f2),
+				_row(_cells_with(f, _dodge_visual(), _jump_visual()), 19.0, 0.7, "stair" if f != _plan_free else "line", f, _plan_free, f),
+				_row(_cells_with(f2, _jump_visual(), _dodge_visual()), 19.0, 0.7, "stair", f2, f, f2),
 			]
 		"zigzag_cars":
 			var s := 0 if _plan_free <= 1 else 2
 			var o := 2 - s
 			var r1 := ["", "", ""]
-			r1[s] = "car"
+			r1[s] = _dodge_visual()
 			r1[o] = _jump_visual()
 			var r2 := ["", "", ""]
-			r2[1] = "car"
+			r2[1] = _dodge_visual()
 			r2[s] = _jump_visual()
 			var r3 := ["", "", ""]
-			r3[o] = "car"
+			r3[o] = _dodge_visual()
 			r3[s] = _jump_visual()
 			return [
 				_row(r1, 19.0, 0.7, "stair" if _plan_free != 1 else "line", 1, _plan_free, 1),
@@ -3557,11 +3557,11 @@ func _pattern_rows(name: String) -> Array:
 		"mixed_steps":
 			var order := [0, 1, 2] if _plan_free >= 1 else [2, 1, 0]
 			var r1 := ["", "", ""]
-			r1[order[0]] = "car"
+			r1[order[0]] = _dodge_visual()
 			r1[order[1]] = _jump_visual()
 			var r2 := ["", "", ""]
 			r2[order[0]] = _jump_visual()
-			r2[order[2]] = "car"
+			r2[order[2]] = _dodge_visual()
 			return [
 				_row(r1, 19.0, 0.7, "stair" if _plan_free != order[2] else "line", order[2], _plan_free, order[2]),
 				_row(r2, 19.0, 0.7, "stair", order[1], order[2], order[1]),
@@ -3589,9 +3589,9 @@ func _pattern_rows(name: String) -> Array:
 			var f := 2 if _plan_free >= 1 else 0
 			var o := 2 - f
 			return [
-				_row(_cells_with(f, "car", "car"), 19.0, 0.75, "stair" if f != _plan_free else "line", f, _plan_free, f),
-				_row(_cells_with(o, "car", "car"), 19.0, 0.75, "stair", o, f, o),
-				_row(_cells_with(f, "car", "car"), 19.0, 0.75, "stair", f, o, f),
+				_row(_cells_with(f, _dodge_visual(), _dodge_visual()), 19.0, 0.75, "stair" if f != _plan_free else "line", f, _plan_free, f),
+				_row(_cells_with(o, _dodge_visual(), _dodge_visual()), 19.0, 0.75, "stair", o, f, o),
+				_row(_cells_with(f, _dodge_visual(), _dodge_visual()), 19.0, 0.75, "stair", f, o, f),
 			]
 		"parede_bloquinhos":
 			# Parede numerada numa faixa; as outras tem pulo/deslize (alternativa justa)
@@ -3623,11 +3623,11 @@ func _pattern_rows(name: String) -> Array:
 		"narrow":
 			var order := [0, 1, 2] if _plan_free >= 1 else [2, 1, 0]
 			var r1 := ["", "", ""]
-			r1[order[0]] = "car"
+			r1[order[0]] = _dodge_visual()
 			r1[order[1]] = _slide_visual()
 			var r2 := ["", "", ""]
 			r2[order[1]] = _slide_visual()
-			r2[order[2]] = "car"
+			r2[order[2]] = _dodge_visual()
 			return [
 				_row(r1, 19.0, 0.75, "stair" if _plan_free != order[2] else "line", order[2], _plan_free, order[2]),
 				_row(r2, 19.0, 0.75, "stair", order[0], order[2], order[0]),
@@ -3651,7 +3651,7 @@ func _queue_pattern() -> void:
 			1: _pattern_bag = ["double_gap", "jump_wall", "slide_wall", "zigzag_cars", "car_gate", "jump_slide", "slide_jump", "bus_stop", "docinho_steps", "pirulito_gate"]
 			2: _pattern_bag = ["double_gap", "zigzag_cars", "car_gate", "jump_slide", "slide_jump", "mixed_steps", "bus_stop", "jump_wall", "slide_wall", "pirulito_gate", "docinho_steps"]
 			3: _pattern_bag = ["zigzag_cars", "car_gate", "jump_slide", "slide_jump", "double_jump", "mixed_steps", "slalom", "narrow", "bus_stop", "pirulito_gate", "parede_bloquinhos"]
-			_: _pattern_bag = ["zigzag_cars", "car_gate", "jump_slide", "slide_jump", "double_jump", "slalom", "narrow", "pirulito_gate", "docinho_steps", "mixed_steps"]
+			_: _pattern_bag = ["zigzag_cars", "car_gate", "jump_slide", "slide_jump", "double_jump", "slalom", "narrow", "pirulito_gate", "docinho_steps", "mixed_steps", "parede_bloquinhos"]
 		_pattern_bag.shuffle()
 	var name: String = _pattern_bag.pop_back()
 	if name == "bus_stop" and _patterns_since_bus < 6:
@@ -4755,7 +4755,7 @@ func _on_menu_shown() -> void:
 	# Vitrine: boneco de frente para a camera, um pouco atras, acima da folha.
 	# _start_run() ja reseta posicao/rotacao/escala, entao a corrida nao herda a pose.
 	if player:
-		player.position = Vector3(0, 0.95, -4.6) # heroi inteiro acima da folha
+		player.position = Vector3(0, 1.35, -4.6) # heroi inteiro acima da folha
 		player.rotation = Vector3.ZERO
 		player.scale = Vector3.ONE * 1.08 # heroi inteiro no menu
 	run_time = 0.0
