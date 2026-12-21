@@ -129,6 +129,9 @@ var _ui_scroll_drag := {} # gesto atual: {scroll, start, last, active, vel}
 var ui_char_names: Array = []
 var ui_char_status: Array = []
 var ui_sheet: PanelContainer
+var ui_scroll_cues: Array = [] # pares [ScrollContainer, cue] p/ affordance
+var ui_char_page_label: Label # "Colecao: X de 12" na aba Personagens
+var ui_char_page_bar: ProgressBar
 var ui_logo_box: VBoxContainer
 var ui_name_plate: Label
 var road_ref: MeshInstance3D
@@ -462,24 +465,24 @@ func _ready() -> void:
 	add_child(music_player)
 	_build_fx()
 	dust_ref = GPUParticles3D.new()
-	dust_ref.amount = 54
-	dust_ref.lifetime = 0.55 # vida em tempo real: curta demais some entre frames lentos
+	dust_ref.amount = 84
+	dust_ref.lifetime = 0.70 # r13: rastro do deslize precisa durar p/ ser visto
 	dust_ref.local_coords = false # rastro fica no mundo, nao segue o corpo
 	dust_ref.visibility_aabb = AABB(Vector3(-3, -1, -3), Vector3(6, 3, 6))
-	dust_ref.position = Vector3(0, 0.06, -0.52) # -z: atras dos pes, longe do rosto (+z)
+	dust_ref.position = Vector3(0, 0.07, -0.22) # r13: atras dos pes; laterais fora da silhueta, rosto (+z) livre
 	var dm := ParticleProcessMaterial.new()
 	dm.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
-	dm.emission_box_extents = Vector3(0.78, 0.03, 0.08) # larga: puffs aparecem nas laterais dos pes
-	dm.direction = Vector3(0, 0.10, 1)
-	dm.spread = 32.0
-	dm.initial_velocity_min = 0.70
-	dm.initial_velocity_max = 1.10
-	dm.gravity = Vector3(0, -0.35, 0) # assenta; nunca sobe p/ a boca
-	dm.damping_min = 1.2
-	dm.damping_max = 2.2
+	dm.emission_box_extents = Vector3(0.95, 0.04, 0.10) # r13: nasce alem do corpo achatado (meia-larg. 0,55)
+	dm.direction = Vector3(0, 0.06, 1) # r13: quase horizontal, nunca p/ a cara
+	dm.spread = 38.0 # r13: abre p/ as laterais dos pes
+	dm.initial_velocity_min = 0.90
+	dm.initial_velocity_max = 1.50
+	dm.gravity = Vector3(0, -0.55, 0) # assenta; nunca sobe p/ a boca
+	dm.damping_min = 0.9
+	dm.damping_max = 1.8
 	dm.scale_min = 1.0
-	dm.scale_max = 1.4
-	dm.color = Color(1, 0.95, 0.88, 0.45)
+	dm.scale_max = 1.6
+	dm.color = Color(1, 0.93, 0.80, 0.72) # r13: alpha 0,45 era invisivel no frame (juiz r12)
 	var dust_fade := Gradient.new()
 	dust_fade.set_color(0, Color(1, 1, 1, 1))
 	dust_fade.set_color(1, Color(1, 1, 1, 0)) # antes do add_point: senao o indice 1 e o ponto do meio
@@ -489,8 +492,8 @@ func _ready() -> void:
 	dm.color_ramp = dust_fade_tex
 	dust_ref.process_material = dm
 	var dust_mesh := SphereMesh.new()
-	dust_mesh.radius = 0.055
-	dust_mesh.height = 0.11 # era 0,18: ovo alongado virava "espuma"
+	dust_mesh.radius = 0.075
+	dust_mesh.height = 0.15 # r13: puff legivel sem virar espuma
 	var dust_mat := StandardMaterial3D.new()
 	dust_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	dust_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
@@ -1322,8 +1325,8 @@ func _build_player() -> void:
 		happy.scale = Vector3.ONE * 0.001
 		for i in range(5):
 			var ha := lerpf(-1.05, 1.05, float(i) / 4.0)
-			_ch_reg("arc_parts", _ch_sphere(happy, 0.030,
-				Vector3(sin(ha) * 0.105, cos(ha) * 0.085 - 0.030, -0.055),
+			_ch_reg("arc_parts", _ch_sphere(happy, 0.036,
+				Vector3(sin(ha) * 0.115, cos(ha) * 0.092 - 0.032, -0.075),
 				Color(c0.accent).darkened(0.22), Vector3(1.0, 1.0, 0.55), 2))
 		var cheek := _ch_reg("cheek_parts", _ch_sphere(face, 0.09,
 			Vector3(side * 0.34, -0.08, 0.02), c0.cheek, Vector3(1.15, 0.65, 0.3), 2))
@@ -1491,14 +1494,21 @@ func _ch_cyl_disc(parent: Node3D, radius: float, height: float,
 
 func _apply_character() -> void:
 	var c: Dictionary = CHARACTERS[character]
+	# Corpo escuro (Nin/Pingo): arco e boquinha claros, senao somem no
+	# corpo e a faixa vermelha engole o arco (juiz r12 item 7).
+	var dark_body := Color(c.color).get_luminance() < 0.40
+	var arc_c := Color(c.accent).lightened(0.55) if dark_body \
+		else Color(c.accent).darkened(0.22)
+	var mouth_c := Color(c.accent).lightened(0.30) if dark_body \
+		else Color(c.accent).darkened(0.45)
 	var group_colors := {
 		"main_parts": c.color,
 		"main_dark": Color(c.color).darkened(0.18),
 		"accent_parts": c.accent,
 		"belly_parts": c.belly,
 		"cheek_parts": c.cheek,
-		"arc_parts": Color(c.accent).darkened(0.22),
-		"mouth_parts": Color(c.accent).darkened(0.45),
+		"arc_parts": arc_c,
+		"mouth_parts": mouth_c,
 	}
 	for key in group_colors:
 		if not body_parts.has(key):
@@ -1591,6 +1601,10 @@ func _update_menu_info() -> void:
 		(ui_mission_bars[i] as ProgressBar).value = missions[i][1]
 	if ui_shop_msg_label:
 		ui_shop_msg_label.text = prog_shop_msg
+	if ui_char_page_bar and ui_char_page_label:
+		ui_char_page_bar.value = float(unlocked_count) / float(CHARACTERS.size())
+		ui_char_page_label.text = "Coleção: %d de %d liberados" % [
+			unlocked_count, CHARACTERS.size()]
 	_refresh_char_cards()
 
 func _update_hud() -> void:
@@ -2065,7 +2079,7 @@ func _animate_player(delta: float) -> void:
 		(sin(p * 2.0 - 0.9) * 0.09 * rb + anim_lag * 0.55) * SECONDARY_AMP,
 		0.0,
 		(sin(p - 0.7) * 0.08 * rb + anim_roll * 0.3) * SECONDARY_AMP)
-	acc.position.y = 1.16 + sin(p * 2.0 - 1.1) * 0.03 * rb
+	acc.position.y = 1.16 + sb * 0.12 + sin(p * 2.0 - 1.1) * 0.03 * rb # r13: contra-squash, faixa fora dos olhos
 	# Piscar + expressao por blend (sem snap, rodada 12): ar arregala,
 	# deslize fecha o olho feliz (arco ∩) e abre a boquinha. O pivo do
 	# rosto inclina p/ a camera e contra-achata p/ continuar legivel
@@ -2084,7 +2098,8 @@ func _animate_player(delta: float) -> void:
 		eye_p.visible = happy_b < 0.98
 		var happy_p := _bp("happy%d" % side)
 		happy_p.visible = happy_b > 0.02
-		happy_p.scale = Vector3(1.12, 1.15, 1.0) * maxf(happy_b, 0.001)
+		var dark_k := 1.28 if Color(CHARACTERS[character].color).get_luminance() < 0.40 else 1.0
+		happy_p.scale = Vector3(1.12, 1.15, 1.0) * dark_k * maxf(happy_b, 0.001)
 		_bp("cheek%d" % side).scale = Vector3(1.15, 0.65, 0.3) \
 			* Vector3(1.0 + happy_b * 0.18, 1.0 + happy_b * 0.12, 1.0)
 	var mouth_open_p := _bp("mouth_open")
@@ -2168,8 +2183,8 @@ func _process(delta: float) -> void:
 		ring.visible = magnet_t > 0.0 and alive
 		if ring.visible:
 			var ph := fmod(anim_t * 1.4 + float(ri) * 0.5, 1.0)
-			ring.global_position = player.position + Vector3(0, 0.25 + ph * 1.5, 0)
-			var rs := 1.0 + ph * 0.7
+			ring.global_position = player.position + Vector3(0, 0.18 + ph * 0.62, 0) # r13: teto y=0,80, nunca no rosto
+			var rs := 0.9 + ph * 0.3
 			ring.scale = Vector3(rs, 1, rs)
 	_fx_update(real_delta)
 	if not alive:
@@ -2385,7 +2400,7 @@ func _slide() -> void:
 		sliding = SLIDE_TIME # C2: 0,55 s (era 0,7)
 		sfx.slide.pitch_scale = 1.0
 		sfx.slide.play()
-		_fx_dust(player.position + Vector3(0, 0.08, -0.45), 0.65)
+		_fx_dust(player.position + Vector3(0, 0.08, -0.10), 0.85) # r13: nasce nos pes, abre p/ os lados
 
 
 ## ----------------------------------------------------------------------------
@@ -4686,22 +4701,75 @@ func _ui_plain_style(bg: Color, radius: int) -> StyleBoxFlat:
 	return s
 
 func _ui_register_scroll(scroll: ScrollContainer) -> void:
-	# Barra discreta: 6 px, roxo translucido, sem roubar toque da borda.
+	# Barra VISIVEL (affordance, rodada 13): 10 px, pegador roxo forte.
+	# AUTO = so aparece com overflow real; sem roubar toque da borda.
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
 	var bar := scroll.get_v_scroll_bar()
-	bar.custom_minimum_size = Vector2(6, 0)
+	bar.custom_minimum_size = Vector2(10, 0)
 	bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	bar.add_theme_stylebox_override("scroll",
-		_ui_plain_style(Color(0.46, 0.32, 0.88, 0.08), 3))
+		_ui_plain_style(Color(0.46, 0.32, 0.88, 0.22), 5))
 	bar.add_theme_stylebox_override("grabber",
-		_ui_plain_style(Color(0.46, 0.32, 0.88, 0.45), 3))
+		_ui_plain_style(Color(0.46, 0.32, 0.88, 0.9), 5))
 	bar.add_theme_stylebox_override("grabber_highlight",
-		_ui_plain_style(Color(0.46, 0.32, 0.88, 0.65), 3))
+		_ui_plain_style(Color(0.46, 0.32, 0.88, 0.95), 5))
 	bar.add_theme_stylebox_override("grabber_pressed",
-		_ui_plain_style(Color(0.46, 0.32, 0.88, 0.85), 3))
+		_ui_plain_style(Color(0.46, 0.32, 0.88, 1.0), 5))
 	if not ui_scroll_guards.has(scroll):
 		ui_scroll_guards.append(scroll)
+
+func _ui_make_scroll_cue(parent: Control, scroll: ScrollContainer,
+		fade_to: Color) -> Control:
+	# Fade + seta na borda inferior cortada: "tem mais, rola". Irmao do
+	# scroll (filho dele rolaria junto). Some no fim do scroll e com a
+	# pagina oculta; nao captura toque.
+	var cue := Control.new()
+	cue.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
+	cue.offset_top = -46
+	cue.offset_bottom = 0
+	cue.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	parent.add_child(cue)
+	var grad := Gradient.new()
+	grad.set_color(0, Color(fade_to, 0.0))
+	grad.set_color(1, Color(fade_to, 0.96))
+	var gtex := GradientTexture2D.new()
+	gtex.gradient = grad
+	gtex.width = 4
+	gtex.height = 64
+	gtex.fill = GradientTexture2D.FILL_LINEAR
+	gtex.fill_from = Vector2(0, 0)
+	gtex.fill_to = Vector2(0, 1)
+	var fade := TextureRect.new()
+	fade.texture = gtex
+	fade.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	fade.stretch_mode = TextureRect.STRETCH_SCALE
+	fade.set_anchors_preset(Control.PRESET_FULL_RECT)
+	fade.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	cue.add_child(fade)
+	var chev := _label(cue, "▼", 22, UI_PURPLE)
+	chev.add_theme_constant_override("outline_size", 0)
+	chev.set_anchors_preset(Control.PRESET_FULL_RECT)
+	chev.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
+	ui_scroll_cues.append([scroll, cue])
+	var bar := scroll.get_v_scroll_bar()
+	bar.value_changed.connect(
+		func(_v: float) -> void: _ui_update_scroll_cue(scroll, cue))
+	scroll.resized.connect(
+		func() -> void: _ui_update_scroll_cue(scroll, cue))
+	call_deferred("_ui_update_scroll_cue", scroll, cue)
+	return cue
+
+func _ui_update_scroll_cue(scroll: ScrollContainer, cue: Control) -> void:
+	if not is_instance_valid(scroll) or not is_instance_valid(cue):
+		return
+	var max_scroll := scroll.get_v_scroll_bar().max_value - scroll.size.y
+	cue.visible = scroll.visible and max_scroll > 4.0 \
+		and scroll.scroll_vertical < max_scroll - 4.0
+
+func _ui_update_all_scroll_cues() -> void:
+	for pair in ui_scroll_cues:
+		_ui_update_scroll_cue(pair[0], pair[1])
 
 func _ui_tab_page(content: Control, separation := 10,
 		centered := false) -> VBoxContainer:
@@ -4715,6 +4783,7 @@ func _ui_tab_page(content: Control, separation := 10,
 	content.add_child(scroll)
 	ui_tab_pages.append(scroll)
 	_ui_register_scroll(scroll)
+	_ui_make_scroll_cue(content, scroll, Color(0.97, 0.94, 1.0))
 	var margin := MarginContainer.new()
 	margin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	margin.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -5058,12 +5127,15 @@ func _build_menu(layer: CanvasLayer) -> void:
 	plate.anchor_bottom = 1.0
 	plate.offset_left = -110
 	plate.offset_right = 110
-	plate.offset_top = -58 # abaixo dos pes do heroi, sem encostar (ver conta)
-	plate.offset_bottom = -12
+	# Placa em y=814-860 (absoluto), abaixo dos pes (~788) sem encostar.
+	# Offsets compensam a folha 40 px mais baixa da rodada 13.
+	plate.offset_top = -98
+	plate.offset_bottom = -52
 	ui_name_plate = _label(plate, "", 30, Color(0.3, 0.22, 0.62))
 	ui_name_plate.add_theme_constant_override("outline_size", 0)
-	# Folha inferior menor (408 px, ~32% da tela): JOGAR + abas + conteudo
-	# rolavel. Sem bloco de texto no rodape.
+	# Folha inferior (368 px, ~29% da tela): JOGAR + abas + conteudo
+	# rolavel de 152 px. Rodada 13: cortou o vazio lavanda sob o texto;
+	# aba cortada anuncia o scroll (barra + cue), nada fica inalcancavel.
 	ui_sheet = PanelContainer.new()
 	var sheet_style := _ui_style(Color(0.97, 0.94, 1.0, 0.92), 40,
 		UI_LAVENDER_BORDER, 2, 24, 14)
@@ -5095,7 +5167,7 @@ func _build_menu(layer: CanvasLayer) -> void:
 			tb.pressed.connect(func() -> void: _show_tab(idx))
 		ui_tab_buttons.append(tb)
 	var content := Control.new()
-	content.custom_minimum_size = Vector2(0, 192)
+	content.custom_minimum_size = Vector2(0, 152)
 	content.mouse_filter = Control.MOUSE_FILTER_STOP
 	sheet_vbox.add_child(content)
 	_build_char_page(content)
@@ -5113,6 +5185,22 @@ func _build_char_page(content: Control) -> void:
 		28, Color(0.35, 0.3, 0.55))
 	hint.add_theme_constant_override("outline_size", 0)
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	# Progresso da colecao preenche a aba (sem vazio lavanda) e informa.
+	ui_char_page_bar = ProgressBar.new()
+	ui_char_page_bar.custom_minimum_size = Vector2(360, 18)
+	ui_char_page_bar.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	ui_char_page_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ui_char_page_bar.min_value = 0.0
+	ui_char_page_bar.max_value = 1.0
+	ui_char_page_bar.step = 0.01
+	ui_char_page_bar.show_percentage = false
+	ui_char_page_bar.add_theme_stylebox_override("background",
+		_ui_style(Color(0.72, 0.66, 0.95, 0.45), 9))
+	ui_char_page_bar.add_theme_stylebox_override("fill",
+		_ui_style(UI_GREEN, 9))
+	page.add_child(ui_char_page_bar)
+	ui_char_page_label = _label(page, "", 26, Color(0.35, 0.3, 0.55))
+	ui_char_page_label.add_theme_constant_override("outline_size", 0)
 
 
 func _build_char_screen(layer: CanvasLayer) -> void:
@@ -5173,10 +5261,30 @@ func _build_char_screen(layer: CanvasLayer) -> void:
 	ui_char_big_thumb.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	ui_char_big_thumb.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	ui_char_big_thumb.set_anchors_preset(Control.PRESET_FULL_RECT)
-	ui_char_big_thumb.offset_left = 205
-	ui_char_big_thumb.offset_right = -205
-	ui_char_big_thumb.offset_top = 22
-	ui_char_big_thumb.offset_bottom = -22
+	# Quadrado 200x200 ancorado embaixo: pes (alpha 467/512) em y~298 da
+	# vitrine de 330, sobre a estradinha desenhada (ponta ~285, base 330).
+	# Antes: retangulo 214x286 centrado, pes em y~253 = flutuando.
+	ui_char_big_thumb.offset_left = 212
+	ui_char_big_thumb.offset_right = -212
+	ui_char_big_thumb.offset_top = 116
+	ui_char_big_thumb.offset_bottom = -14
+	# Sombra de contato sob os pes, na estradinha da vitrine (atras do
+	# thumb: entra antes dele na arvore).
+	var contact_shadow := TextureRect.new()
+	contact_shadow.texture = load("res://assets/blob_shadow.png")
+	contact_shadow.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	contact_shadow.stretch_mode = TextureRect.STRETCH_SCALE
+	contact_shadow.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	contact_shadow.modulate = Color(0.3, 0.1, 0.35, 0.7)
+	contact_shadow.anchor_left = 0.5
+	contact_shadow.anchor_right = 0.5
+	contact_shadow.anchor_top = 1.0
+	contact_shadow.anchor_bottom = 1.0
+	contact_shadow.offset_left = -102
+	contact_shadow.offset_right = 102
+	contact_shadow.offset_top = -40
+	contact_shadow.offset_bottom = -4
+	bg.add_child(contact_shadow)
 	bg.add_child(ui_char_big_thumb)
 	ui_char_big_name = _label(vbox, "", 52, Color(0.16, 0.16, 0.48))
 	ui_char_big_name.add_theme_constant_override("outline_size", 0)
@@ -5186,11 +5294,16 @@ func _build_char_screen(layer: CanvasLayer) -> void:
 		Vector2(0, 86), Color(0.35, 0.28, 0.1))
 	ui_char_equip_btn.pressed.connect(_on_char_equip_pressed)
 	# Grade rolavel 4 colunas
+	# Wrapper p/ o cue de scroll ancorar sobre a grade sem entrar no VBox.
+	var grid_wrap := Control.new()
+	grid_wrap.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	vbox.add_child(grid_wrap)
 	var scroll := ScrollContainer.new()
-	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.set_anchors_preset(Control.PRESET_FULL_RECT)
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	vbox.add_child(scroll)
+	grid_wrap.add_child(scroll)
 	_ui_register_scroll(scroll)
+	_ui_make_scroll_cue(grid_wrap, scroll, Color(0.99, 0.98, 1.0))
 	var grid := GridContainer.new()
 	grid.columns = 4
 	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -5201,11 +5314,11 @@ func _build_char_screen(layer: CanvasLayer) -> void:
 		var idx := i
 		var c: Dictionary = CHARACTERS[i]
 		var cell := VBoxContainer.new()
-		cell.custom_minimum_size = Vector2(148, 0)
+		cell.custom_minimum_size = Vector2(144, 0) # respiro p/ barra de 10 px
 		cell.add_theme_constant_override("separation", 2)
 		grid.add_child(cell)
 		var b := Button.new()
-		b.custom_minimum_size = Vector2(148, 196)
+		b.custom_minimum_size = Vector2(144, 196)
 		b.focus_mode = Control.FOCUS_NONE
 		b.pressed.connect(func() -> void: _on_char_pressed(idx))
 		cell.add_child(b)
@@ -5255,10 +5368,13 @@ func _build_char_screen(layer: CanvasLayer) -> void:
 		ui_char_locks.append(lock)
 	var back := _ui_button(vbox, "VOLTAR", 38, Color(0.88, 0.86, 0.98),
 		Vector2(0, 78), Color(0.2, 0.18, 0.45))
-	back.pressed.connect(func() -> void: char_screen.visible = false)
+	back.pressed.connect(func() -> void:
+		char_screen.visible = false
+		menu.visible = true)
 
 func _open_char_screen() -> void:
 	char_preview = character
+	menu.visible = false # r13: menu nao vaza sob o painel
 	char_screen.visible = true
 	_refresh_char_cards()
 
@@ -5443,6 +5559,7 @@ func _show_tab(idx: int) -> void:
 			UI_PURPLE if i == idx else UI_LAVENDER,
 			Color.WHITE if i == idx else Color(0.2, 0.18, 0.45), 26,
 			Color(1, 1, 1, 0.55) if i == idx else UI_LAVENDER_BORDER, 2)
+	call_deferred("_ui_update_all_scroll_cues")
 	if idx < ui_tab_pages.size():
 		var page: Control = ui_tab_pages[idx]
 		page.modulate.a = 0.25
@@ -5597,7 +5714,7 @@ func _on_menu_visibility_changed() -> void:
 func _on_menu_shown() -> void:
 	# Vitrine: heroi PLANTADO no chao da estrada (y=0), inteiro acima da
 	# placa/folha. Conta em 720x1280: orelhas ~594 px, pes ~788 px,
-	# placa 814-860 px, folha a partir de 872 px. Nao subir o y: flutuar
+	# placa 814-860 px, folha a partir de 912 px. Nao subir o y: flutuar
 	# era o defeito (sola sumia atras da placa). _start_run() reseta
 	# posicao/rotacao/escala, a corrida nao herda a pose.
 	if player:
@@ -5683,7 +5800,7 @@ func _ui_fit_gameover_scroll() -> void:
 	var need := gameover_label.get_combined_minimum_size().y + 12.0
 	if ui_gameover_rewards_panel and ui_gameover_rewards_panel.visible:
 		need += ui_gameover_rewards_panel.get_combined_minimum_size().y
-	ui_gameover_scroll.custom_minimum_size.y = clampf(need, 170.0, 440.0)
+	ui_gameover_scroll.custom_minimum_size.y = clampf(need, 170.0, 720.0) # r13: recompensa inteira na 1a vista
 
 func _animate_gameover_in() -> void:
 	if not gameover.visible:
@@ -5746,7 +5863,7 @@ func _build_fx() -> void:
 	for i in range(2):
 		burst_pool.append(_fx_emitter(28, 0.55, 4.2, 0.06, -2.0, Vector3(0, 1, 0), 180.0))
 	for i in range(4):
-		dust_burst_pool.append(_fx_emitter(12, 0.55, 1.5, 0.05, -0.55, Vector3(0, 0.12, 1), 24.0, 0.07))
+		dust_burst_pool.append(_fx_emitter(20, 0.60, 2.0, 0.075, -0.55, Vector3(0, 0.12, 1), 42.0, 0.30)) # r13: burst visivel nas laterais
 	# Aneis de poder
 	var ring_mesh := TorusMesh.new()
 	ring_mesh.inner_radius = 0.42
@@ -5838,7 +5955,7 @@ func _fx_power(pos: Vector3, kind: String) -> void: # poder: explosao + anel + f
 	_fx_flash(c, 0.2)
 
 func _fx_dust(pos: Vector3, ratio := 1.0) -> void: # pouso/pulo/deslize, sempre atras (-z)
-	_fx_fire(dust_burst_pool, dust_burst_i, pos, Color(1, 0.95, 0.88, 0.50), ratio)
+	_fx_fire(dust_burst_pool, dust_burst_i, pos, Color(1, 0.93, 0.80, 0.68), ratio)
 	dust_burst_i += 1
 
 func _fx_flash(color: Color, alpha: float) -> void:
@@ -5961,9 +6078,9 @@ func _fx_update(real_delta: float) -> void:
 		if not alive or player.position.y > 0.12:
 			dust_ref.amount_ratio = 0.0
 		elif sliding > 0.0:
-			dust_ref.amount_ratio = 0.65
+			dust_ref.amount_ratio = 1.0 # r13: deslize com rastro de verdade
 		else:
-			dust_ref.amount_ratio = 0.18
+			dust_ref.amount_ratio = 0.24 # r13: corrida leve, particula maior compensa
 
 func _ch_mat(color: Color, outline := false, emission := 0.0) -> StandardMaterial3D:
 	return _mat(color, emission, _CH_OUTLINE if outline else 0.0)
@@ -6398,6 +6515,7 @@ func _obstacle_face(root: Node3D, visual: String) -> void:
 	var det: Array = []
 	var lit: Array = []
 	var w := 1.9
+	var ph := 0.52 # altura da placa; modelos baixos ganham placa menor (r13)
 	var cy := 0.62
 	var cz := 0.62
 	match visual:
@@ -6418,11 +6536,13 @@ func _obstacle_face(root: Node3D, visual: String) -> void:
 		"vaquinha":
 			cy = 1.05
 			cz = 0.06
-			w = 1.5
+			w = 1.3
+			ph = 0.36
 		"trator":
 			cy = 0.85
 			cz = 0.04
-			w = 1.5
+			w = 1.3
+			ph = 0.36
 		"torre":
 			cy = 1.15
 			cz = 0.62
@@ -6440,16 +6560,17 @@ func _obstacle_face(root: Node3D, visual: String) -> void:
 		"melancia":
 			cy = 0.5
 			cz = 0.38
-			w = 1.6
-	_mb(det, Vector3(0, cy, cz), Vector3(w, 0.52, 0.07), OBSTACLE_NAVY)
+			w = 1.35
+			ph = 0.34
+	_mb(det, Vector3(0, cy, cz), Vector3(w, ph, 0.07), OBSTACLE_NAVY)
 	for i in range(4):
-		var cx := -0.72 + i * 0.48
+		var cx := (float(i) - 1.5) * w * 0.25
 		var cc := OBSTACLE_RED if i % 2 == 0 else Color.WHITE
-		_mb(lit, Vector3(cx, cy + 0.1, cz + 0.05), Vector3(0.34, 0.13, 0.04),
+		_mb(lit, Vector3(cx, cy + ph * 0.19, cz + 0.05), Vector3(w * 0.18, ph * 0.25, 0.04),
 			cc, 0.72)
-		_mb(lit, Vector3(cx, cy - 0.1, cz + 0.05), Vector3(0.34, 0.13, 0.04),
+		_mb(lit, Vector3(cx, cy - ph * 0.19, cz + 0.05), Vector3(w * 0.18, ph * 0.25, 0.04),
 			cc, -0.72)
-	_mb(lit, Vector3(0, cy + 0.3, cz + 0.04), Vector3(w, 0.07, 0.04),
+	_mb(lit, Vector3(0, cy + ph * 0.58, cz + 0.04), Vector3(w, 0.07, 0.04),
 		Color(1.0, 0.85, 0.35))
 	_merged(root, det, false, 84.0, false)
 	_merged(root, lit, true, 84.0, false)
@@ -7109,15 +7230,15 @@ func _build_magnet_rings() -> void:
 	for i in range(2):
 		var ring := MeshInstance3D.new()
 		var tm := TorusMesh.new()
-		tm.inner_radius = 1.05
-		tm.outer_radius = 1.18
+		tm.inner_radius = 0.78
+		tm.outer_radius = 0.88
 		tm.rings = 28
 		tm.ring_segments = 8
 		ring.mesh = tm
 		var m := StandardMaterial3D.new()
 		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		m.albedo_color = Color(1.0, 0.4, 0.68, 0.75)
+		m.albedo_color = Color(1.0, 0.4, 0.68, 0.40) # r13: nao domina o frame (juiz r12)
 		m.cull_mode = BaseMaterial3D.CULL_DISABLED
 		m.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
 		ring.material_override = m
