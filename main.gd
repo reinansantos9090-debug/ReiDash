@@ -1429,7 +1429,7 @@ func _build_accessory(grp: Node3D, c: Dictionary) -> void:
 				_rbox(grp, Vector3(0.14, 0.3, 0.3), 0.05,
 					Vector3(side * 0.56, -0.42, 0), accent)
 		"ninja":
-			_rbox(grp, Vector3(1.08, 0.2, 0.92), 0.08, Vector3(0, -0.08, 0), accent, true)
+			_rbox(grp, Vector3(1.08, 0.2, 0.92), 0.09, Vector3(0, -0.08, 0), accent, true) # r14: borda pilula no squash (juiz r13 item 2)
 			var knot := _ch_box(grp, Vector3(0.34, 0.1, 0.06),
 				Vector3(0.62, -0.02, 0.3), accent)
 			knot.rotation.z = -0.5
@@ -2080,6 +2080,13 @@ func _animate_player(delta: float) -> void:
 		0.0,
 		(sin(p - 0.7) * 0.08 * rb + anim_roll * 0.3) * SECONDARY_AMP)
 	acc.position.y = 1.16 + sb * 0.12 + sin(p * 2.0 - 1.1) * 0.03 * rb # r13: contra-squash, faixa fora dos olhos
+	# r14: faixa do Nin encolhe no squash (laje vermelha, juiz r13 item 2).
+	for i in range((body_parts["acc_groups"] as Array).size()):
+		var acc_grp := (body_parts["acc_groups"] as Array)[i] as Node3D
+		var ninja_k := sb if str(CHARACTERS[i].kind) == "ninja" else 0.0
+		acc_grp.scale = Vector3(1.0 - ninja_k * 0.16, 1.0 - ninja_k * 0.40,
+			1.0 - ninja_k * 0.28)
+		acc_grp.position.y = -ninja_k * 0.04
 	# Piscar + expressao por blend (sem snap, rodada 12): ar arregala,
 	# deslize fecha o olho feliz (arco ∩) e abre a boquinha. O pivo do
 	# rosto inclina p/ a camera e contra-achata p/ continuar legivel
@@ -3743,19 +3750,25 @@ func _make_cow() -> Node3D:
 	_sphere(node, 0.42, Vector3(-0.55, 1.35, -1.5), spot, Vector3(0.7, 0.8, 1.1))
 	_sphere(node, 0.36, Vector3(0.6, 0.95, -2.5), spot, Vector3(0.7, 0.8, 1.0))
 	_sphere(node, 0.3, Vector3(0.35, 1.55, -1.05), spot, Vector3(1.0, 0.6, 0.9))
+	_sphere(node, 0.34, Vector3(-0.45, 1.86, -0.85), spot, Vector3(1.0, 0.55, 1.0)) # r14: mancha visivel de cima, atras da cabeca
 	# cabeca na frente (focinho a z ~ -0,1), orelhas e chifrinhos
-	_rbox(node, Vector3(1.0, 0.85, 0.6), 0.22, Vector3(0, 1.25, -0.4), hide, true)
-	_rbox(node, Vector3(0.78, 0.45, 0.3), 0.16, Vector3(0, 1.02, -0.12), Color(1.0, 0.72, 0.8), true)
+	# r14: cabeca maior, focinho livre (placa desceu p/ o peito),
+	# orelha escura c/ miolo rosa e chifre caramelo: separam do
+	# corpo branco e do fundo rosa (juiz r13 item 7).
+	_rbox(node, Vector3(1.08, 0.88, 0.62), 0.22, Vector3(0, 1.27, -0.4), hide, true)
+	_rbox(node, Vector3(0.84, 0.48, 0.32), 0.16, Vector3(0, 1.0, -0.1), Color(1.0, 0.62, 0.72), true)
 	for side in [-1, 1]:
-		_sphere(node, 0.1, Vector3(side * 0.26, 1.45, -0.12), Color(0.14, 0.13, 0.22))
-		_sphere(node, 0.055, Vector3(side * 0.17, 1.02, 0.04), Color(0.55, 0.3, 0.38))
-		_sphere(node, 0.2, Vector3(side * 0.62, 1.5, -0.45), Color(1.0, 0.82, 0.86), Vector3(1.2, 0.55, 0.7))
-		_cone(node, 0.02, 0.1, 0.42, Vector3(side * 0.42, 1.85, -0.45), Color(0.95, 0.88, 0.7), Vector3(0, 0, -side * 38))
+		_sphere(node, 0.11, Vector3(side * 0.28, 1.47, -0.1), Color(0.14, 0.13, 0.22))
+		_sphere(node, 0.07, Vector3(side * 0.19, 1.0, 0.07), Color(0.45, 0.18, 0.28))
+		_sphere(node, 0.23, Vector3(side * 0.68, 1.56, -0.45), spot, Vector3(1.35, 0.62, 0.75))
+		_sphere(node, 0.16, Vector3(side * 0.68, 1.56, -0.3), Color(1.0, 0.62, 0.72), Vector3(1.3, 0.55, 0.5))
+		_cone(node, 0.03, 0.13, 0.52, Vector3(side * 0.46, 1.92, -0.45), Color(0.72, 0.45, 0.2), Vector3(0, 0, -side * 42))
+		_box(node, Vector3(0.07, 0.44, 0.05), Vector3(side * 0.44, 0.84, 0.04), spot) # alca do cabresto: placa pendurada no peito
 		for zz in [-0.95, -2.75]:
 			_cyl(node, 0.14, 0.62, Vector3(side * 0.52, 0.31, zz), hide)
 			_box(node, Vector3(0.3, 0.14, 0.34), Vector3(side * 0.52, 0.07, zz), spot)
 	# sino no pescoco + rabo com tufo
-	_sphere(node, 0.15, Vector3(0, 0.78, -0.62), Color(1.0, 0.8, 0.25)).material_override = _mat(Color(1.0, 0.8, 0.25), 0.8)
+	_sphere(node, 0.12, Vector3(0, 0.24, 0.06), Color(1.0, 0.8, 0.25)).material_override = _mat(Color(1.0, 0.8, 0.25), 0.8) # r14: sino sob a placa do peito
 	var tail := _cyl(node, 0.045, 0.95, Vector3(0.25, 1.25, -3.3), hide)
 	tail.rotation_degrees = Vector3(18, 0, -12)
 	_sphere(node, 0.14, Vector3(0.36, 0.82, -3.42), spot)
@@ -3773,12 +3786,17 @@ func _make_melancia() -> Node3D:
 	# Fatia gigante de melancia (pular): meia-lua verde, polpa rosa,
 	# sementes; topo a ~1,05 m, largura 1,9 m. Original do mundo doce.
 	var node := Node3D.new()
-	_sphere(node, 0.95, Vector3(0, 0.1, 0), Color(0.16, 0.55, 0.28), Vector3(1.0, 1.0, 0.34))
-	_sphere(node, 0.82, Vector3(0, 0.14, 0.1), Color(0.85, 0.95, 0.7), Vector3(1.0, 1.0, 0.3))
-	_sphere(node, 0.72, Vector3(0, 0.16, 0.17), Color(0.96, 0.3, 0.42), Vector3(1.0, 1.0, 0.28))
-	for sx in [-0.45, -0.15, 0.15, 0.45]:
-		for sy in [0.38, 0.68]:
-			_sphere(node, 0.055, Vector3(sx * (1.15 - sy * 0.4), sy, 0.36), Color(0.12, 0.1, 0.14), Vector3(0.8, 1.3, 0.5))
+	# r14: fatia 2,05 x 1,13 m (era 1,9 x 1,05); placa desceu p/ a
+	# base, polpa inteira acima dela. Semente pousa na superficie
+	# do elipsoide (z calculado), nao flutua na frente.
+	_sphere(node, 0.95, Vector3(0, 0.08, 0), Color(0.16, 0.55, 0.28), Vector3(1.08, 1.1, 0.36))
+	_sphere(node, 0.82, Vector3(0, 0.12, 0.1), Color(0.85, 0.95, 0.7), Vector3(1.08, 1.1, 0.32))
+	_sphere(node, 0.73, Vector3(0, 0.14, 0.17), Color(0.96, 0.3, 0.42), Vector3(1.08, 1.1, 0.3))
+	for sx in [-0.48, -0.16, 0.16, 0.48]:
+		for sy in [0.54, 0.76]:
+			var px: float = sx * (1.02 - sy * 0.38)
+			var pz: float = 0.185 + 0.219 * sqrt(maxf(0.04, 1.0 - (px / 0.788) * (px / 0.788) - ((sy - 0.14) / 0.803) * ((sy - 0.14) / 0.803)))
+			_sphere(node, 0.07, Vector3(px, sy, pz), Color(0.12, 0.1, 0.14), Vector3(0.85, 1.35, 0.45))
 	# pezinhos de palito de picole
 	for side in [-1, 1]:
 		_box(node, Vector3(0.14, 0.34, 0.1), Vector3(side * 0.55, 0.05, 0), Color(0.85, 0.66, 0.42))
@@ -3788,24 +3806,27 @@ func _make_colmeia() -> Node3D:
 	# Colmeia pendurada num arco de galho (deslizar): fundo da colmeia
 	# a 1,42 m, vao livre embaixo; abelhinhas amarelas ao redor.
 	var node := Node3D.new()
-	var wood := Color(0.5, 0.36, 0.22)
+	var wood := Color(0.38, 0.24, 0.14) # r14: escuro separa da estrada marrom
 	for side in [-1, 1]:
-		_cyl(node, 0.07, 2.6, Vector3(side * 0.98, 1.3, 0), wood)
+		_cyl(node, 0.09, 2.6, Vector3(side * 0.98, 1.3, 0), wood)
+		_cyl(node, 0.105, 0.18, Vector3(side * 0.98, 1.05, 0), Color(0.97, 0.94, 0.85)) # faixa creme no poste
 		_sphere(node, 0.3, Vector3(side * 0.98, 2.68, 0), Color(0.35, 0.75, 0.42), Vector3(1.1, 0.8, 1.1))
-	var branch := _cyl(node, 0.06, 2.1, Vector3(0, 2.56, 0), wood)
+	var branch := _cyl(node, 0.075, 2.1, Vector3(0, 2.56, 0), wood)
 	branch.rotation_degrees = Vector3(0, 0, 90)
 	_cyl(node, 0.025, 0.34, Vector3(0, 2.38, 0), Color(0.3, 0.24, 0.18))
 	# colmeia em aneis dourados (fundo 1,42 / topo 2,22)
-	var golds := [Color(0.98, 0.72, 0.18), Color(0.95, 0.6, 0.14)]
-	var radii := [0.34, 0.48, 0.54, 0.46, 0.3]
+	# r14: aneis claro/escuro alternados leem como favo, nao so
+	# pela cor amarela; fundo segue ~1,34 m (vao do deslize igual).
+	var golds := [Color(1.0, 0.76, 0.16), Color(0.88, 0.48, 0.08)]
+	var radii := [0.36, 0.52, 0.58, 0.5, 0.33]
 	for i in range(5):
 		_sphere(node, radii[i], Vector3(0, 1.56 + i * 0.17, 0), golds[i % 2], Vector3(1.0, 0.62, 1.0))
-	_sphere(node, 0.16, Vector3(0, 1.62, 0.42), Color(0.25, 0.16, 0.1), Vector3(1.0, 1.15, 0.5))
+	_sphere(node, 0.18, Vector3(0, 1.66, 0.44), Color(0.25, 0.16, 0.1), Vector3(1.0, 1.15, 0.5))
 	# abelhinhas: corpinho amarelo + listra + asinha
-	for bp in [Vector3(-0.72, 1.95, 0.3), Vector3(0.78, 1.7, 0.25), Vector3(0.55, 2.2, 0.35)]:
-		_sphere(node, 0.11, bp, Color(1.0, 0.82, 0.2), Vector3(1.25, 1.0, 1.0))
-		_box(node, Vector3(0.07, 0.2, 0.2), bp + Vector3(0.02, 0, 0), Color(0.16, 0.14, 0.18))
-		_sphere(node, 0.09, bp + Vector3(-0.05, 0.13, 0), Color(1, 1, 1), Vector3(1.3, 0.35, 0.8))
+	for bp in [Vector3(-0.8, 2.08, 0.3), Vector3(0.84, 1.84, 0.25), Vector3(0.6, 2.34, 0.35)]: # r14: ao lado/acima do favo, longe da placa
+		_sphere(node, 0.13, bp, Color(1.0, 0.82, 0.2), Vector3(1.25, 1.0, 1.0))
+		_box(node, Vector3(0.08, 0.24, 0.24), bp + Vector3(0.02, 0, 0), Color(0.16, 0.14, 0.18))
+		_sphere(node, 0.1, bp + Vector3(-0.05, 0.15, 0), Color(1, 1, 1), Vector3(1.3, 0.35, 0.8))
 	return node
 
 func _make_trator() -> Node3D:
@@ -5128,14 +5149,14 @@ func _build_menu(layer: CanvasLayer) -> void:
 	plate.offset_left = -110
 	plate.offset_right = 110
 	# Placa em y=814-860 (absoluto), abaixo dos pes (~788) sem encostar.
-	# Offsets compensam a folha 40 px mais baixa da rodada 13.
-	plate.offset_top = -98
-	plate.offset_bottom = -52
+	# Offsets compensam a folha (topo 884) da rodada 14: 884-70=814.
+	plate.offset_top = -70
+	plate.offset_bottom = -24
 	ui_name_plate = _label(plate, "", 30, Color(0.3, 0.22, 0.62))
 	ui_name_plate.add_theme_constant_override("outline_size", 0)
-	# Folha inferior (368 px, ~29% da tela): JOGAR + abas + conteudo
-	# rolavel de 152 px. Rodada 13: cortou o vazio lavanda sob o texto;
-	# aba cortada anuncia o scroll (barra + cue), nada fica inalcancavel.
+	# Folha inferior (396 px, ~31% da tela): JOGAR + abas + conteudo
+	# rolavel de 180 px. Rodada 14: 152 clipava "Colecao: X de 12"
+	# (conteudo real ~173 px); 180 cabe com folga, sem vazio lavanda.
 	ui_sheet = PanelContainer.new()
 	var sheet_style := _ui_style(Color(0.97, 0.94, 1.0, 0.92), 40,
 		UI_LAVENDER_BORDER, 2, 24, 14)
@@ -5167,7 +5188,7 @@ func _build_menu(layer: CanvasLayer) -> void:
 			tb.pressed.connect(func() -> void: _show_tab(idx))
 		ui_tab_buttons.append(tb)
 	var content := Control.new()
-	content.custom_minimum_size = Vector2(0, 152)
+	content.custom_minimum_size = Vector2(0, 180)
 	content.mouse_filter = Control.MOUSE_FILTER_STOP
 	sheet_vbox.add_child(content)
 	_build_char_page(content)
@@ -5714,7 +5735,7 @@ func _on_menu_visibility_changed() -> void:
 func _on_menu_shown() -> void:
 	# Vitrine: heroi PLANTADO no chao da estrada (y=0), inteiro acima da
 	# placa/folha. Conta em 720x1280: orelhas ~594 px, pes ~788 px,
-	# placa 814-860 px, folha a partir de 912 px. Nao subir o y: flutuar
+	# placa 814-860 px, folha a partir de 884 px. Nao subir o y: flutuar
 	# era o defeito (sola sumia atras da placa). _start_run() reseta
 	# posicao/rotacao/escala, a corrida nao herda a pose.
 	if player:
@@ -6530,14 +6551,19 @@ func _obstacle_face(root: Node3D, visual: String) -> void:
 			cz = 0.18
 		"crate", "tires", "cart":
 			cz = 0.72
-		"pirulito", "varal", "colmeia":
+		"pirulito", "varal":
 			cy = 1.62
 			cz = 0.16
-		"vaquinha":
-			cy = 1.05
-			cz = 0.06
-			w = 1.3
-			ph = 0.36
+		"colmeia": # r14: placa menor/mais baixa, favo livre acima
+			cy = 1.38
+			cz = 0.16
+			w = 1.4
+			ph = 0.38
+		"vaquinha": # r14: placa no peito (era mordaca no focinho)
+			cy = 0.53
+			cz = 0.08
+			w = 1.05
+			ph = 0.32
 		"trator":
 			cy = 0.85
 			cz = 0.04
@@ -6557,11 +6583,11 @@ func _obstacle_face(root: Node3D, visual: String) -> void:
 		"cerca":
 			cy = 0.52
 			cz = 0.8
-		"melancia":
-			cy = 0.5
+		"melancia": # r14: placa na base, polpa/sementes livres
+			cy = 0.24
 			cz = 0.38
-			w = 1.35
-			ph = 0.34
+			w = 1.0
+			ph = 0.28
 	_mb(det, Vector3(0, cy, cz), Vector3(w, ph, 0.07), OBSTACLE_NAVY)
 	for i in range(4):
 		var cx := (float(i) - 1.5) * w * 0.25
