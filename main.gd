@@ -252,7 +252,7 @@ const SCENARIOS := [
 		fog = Color(1.0, 0.72, 0.84), fog_begin = 78.0, fog_end = 165.0,
 		sun_color = Color(1.0, 0.94, 0.82), sun_energy = 0.82,
 		ambient_color = Color(0.98, 0.72, 0.82), ambient_energy = 0.16,
-		saturation = 1.26, contrast = 1.1, brightness = 0.94, glow_threshold = 0.95,
+		saturation = 1.14, contrast = 1.08, brightness = 0.97, glow_threshold = 0.95,
 	},
 	{ # 4 fazenda: ceu azul, campos verdes, estrada roxa-azulada
 		sky_top = Color(0.25, 0.65, 0.98), sky_horizon = Color(0.75, 0.92, 1.0),
@@ -394,13 +394,13 @@ func _ready() -> void:
 	_build_player()
 	_build_ui()
 	_apply_character()
-	for sname in ["coin", "jump", "slide", "crash", "power", "near_miss", "lane_whoosh", "land_soft", "shield_break", "stumble", "coin_combo", "gameover_jingle", "countdown_go", "ui_click", "ui_buy", "ui_error", "mission_complete", "record_fanfare", "power_end"]:
+	for sname in ["coin", "jump", "slide", "crash", "power", "near_miss", "lane_whoosh", "land_soft", "shield_break", "stumble", "coin_combo", "gameover_jingle", "countdown_go", "ui_click", "ui_buy", "ui_error", "mission_complete", "record_fanfare", "power_end", "ui_back"]:
 		var p := AudioStreamPlayer.new()
 		p.stream = load("res://assets/sfx/%s.wav" % sname)
 		add_child(p)
 		sfx[sname] = p
 	music_player = AudioStreamPlayer.new()
-	var music: AudioStreamWAV = load("res://assets/sfx/music.wav")
+	var music: AudioStreamWAV = load("res://assets/sfx/music_loop_v2.wav")
 	music.loop_mode = AudioStreamWAV.LOOP_FORWARD
 	music.loop_end = music.data.size() / 2
 	music_player.stream = music
@@ -415,17 +415,17 @@ func _ready() -> void:
 	add_child(music_player)
 	_build_fx()
 	dust_ref = GPUParticles3D.new()
-	dust_ref.amount = 64
+	dust_ref.amount = 40
 	dust_ref.lifetime = 0.55
-	dust_ref.position = Vector3(0, 0.12, 0.45)
+	dust_ref.position = Vector3(0, 0.08, 0.55)
 	var dm := ParticleProcessMaterial.new()
-	dm.direction = Vector3(0, 0.45, 1)
+	dm.direction = Vector3(0, 0.18, 1)
 	dm.spread = 32.0
 	dm.initial_velocity_min = 1.2
-	dm.initial_velocity_max = 2.6
-	dm.gravity = Vector3(0, 0.6, 0)
-	dm.scale_min = 0.7
-	dm.scale_max = 1.6
+	dm.initial_velocity_max = 1.9
+	dm.gravity = Vector3(0, -0.4, 0)
+	dm.scale_min = 0.4
+	dm.scale_max = 0.9
 	dust_ref.process_material = dm
 	var dust_mesh := SphereMesh.new()
 	dust_mesh.radius = 0.055
@@ -741,6 +741,17 @@ func _build_track() -> void:
 		candy_props.append(candy)
 		scenery.append(candy)
 
+var _pinwheel_mats: Array = []
+func _pinwheel_mat(i: int) -> StandardMaterial3D:
+	while _pinwheel_mats.size() <= i:
+		var m := StandardMaterial3D.new()
+		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
+		m.alpha_scissor_threshold = 0.5
+		m.albedo_texture = load("res://assets/pinwheel/pinwheel_%d.png" % _pinwheel_mats.size())
+		_pinwheel_mats.append(m)
+	return _pinwheel_mats[i]
+
 # Pirulitos e casinhas pastel originais nas laterais (so na zona doce).
 func _make_candy_props(index: int, z: float) -> Node3D:
 	if world_idx == 4:
@@ -767,13 +778,14 @@ func _make_candy_props(index: int, z: float) -> Node3D:
 		elif kind == 1:
 			var px: float = side * 5.6
 			_mcyl(det, Vector3(px, 1.5, 0), 0.09, 0.09, 3.0, Color.WHITE)
-			_mcyl(lit, Vector3(px, 3.55, 0), 0.95, 0.95, 0.22, c, Vector3(PI * 0.5, 0, 0))
-			_mcyl(lit, Vector3(px, 3.55, 0.02), 0.62, 0.62, 0.26, Color.WHITE, Vector3(PI * 0.5, 0, 0))
-			_mcyl(lit, Vector3(px, 3.55, 0.04), 0.34, 0.34, 0.3, c.lightened(0.15), Vector3(PI * 0.5, 0, 0))
-			for a in range(4):
-				var ang := float(a) * PI * 0.5 + 0.4
-				_mb(lit, Vector3(px + cos(ang) * 0.55, 3.55 + sin(ang) * 0.55, 0.16),
-					Vector3(0.62, 0.3, 0.06), Color.WHITE, ang)
+			var disc := MeshInstance3D.new()
+			var quad := QuadMesh.new()
+			quad.size = Vector2(1.95, 1.95)
+			disc.mesh = quad
+			disc.material_override = _pinwheel_mat((index + (2 if side > 0 else 0)) % 5)
+			disc.position = Vector3(px, 3.55, 0.12)
+			disc.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			root.add_child(disc)
 		else:
 			_msph(det, Vector3(side * 6.1, 0.62, 0), 0.78, c.lightened(0.12), Vector3(1.15, 0.78, 1.15))
 			_msph(det, Vector3(side * 5.4, 0.95, 0.5), 0.5, c.lightened(0.3), Vector3(1.1, 0.75, 1.1))
@@ -1503,10 +1515,10 @@ func _update_hud() -> void:
 		ui_coin_tween = create_tween()
 		ui_coin_tween.tween_property(ui_coin_pill, "scale", Vector2.ONE, 0.18).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	ui_last_coins = coins
-	_ui_update_chip("magnet", magnet_t, 9.0)
+	_ui_update_chip("magnet", magnet_t, _prog_power_duration("magnet"))
 	_ui_update_chip("shield", 1.0 if shield else 0.0, 1.0, "Escudo PRONTO")
-	_ui_update_chip("sneakers", sneakers_t, 9.0)
-	_ui_update_chip("multi", multi_t, 12.0)
+	_ui_update_chip("sneakers", sneakers_t, _prog_power_duration("sneakers"))
+	_ui_update_chip("multi", multi_t, _prog_power_duration("multi"))
 	if ui_hint_pill:
 		ui_hint_pill.visible = started and alive and distance < 30.0
 		if ui_hint_pill.visible:
@@ -2281,7 +2293,7 @@ func _apply_scenario(idx: int) -> void:
 				(w as MeshInstance3D).material_override = _mat(Color(0.42, 0.88, 0.66), 0.0, 0.0, 0.0)
 			base_ref.material_override = _mat(Color(0.85, 0.62, 0.78), 0.0, 0.0, 0.0)
 		elif idx == 4:
-			road_ref.material_override = _mat(Color(0.29, 0.27, 0.55), 0.0, 0.0, 0.0)
+			road_ref.material_override = _mat(Color(0.34, 0.38, 0.54), 0.0, 0.0, 0.0)
 			for w in walk_refs:
 				(w as MeshInstance3D).material_override = _mat(Color(0.35, 0.85, 0.35), 0.0, 0.0, 0.0)
 			base_ref.material_override = _mat(Color(0.4, 0.82, 0.38), 0.0, 0.0, 0.0)
