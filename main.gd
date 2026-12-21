@@ -247,6 +247,7 @@ var anim_t := 0.0
 var wheel: Node3D
 var sun_halo: MeshInstance3D
 var sun_disc: MeshInstance3D
+var petals_ref: GPUParticles3D
 var sky_t := 0.0
 var birds: Array = []
 var clouds: Array = []
@@ -788,6 +789,7 @@ func _build_environment() -> void:
 	petal_mesh.rings = 6
 	petal_mesh.material = _fx_mat(Color(1.0, 0.72, 0.85))
 	petals.draw_pass_1 = petal_mesh
+	petals_ref = petals
 	add_child(petals)
 
 func _build_track() -> void:
@@ -2129,7 +2131,7 @@ func _animate_player(delta: float) -> void:
 		foot.position = Vector3(side * (0.23 + sb * 0.10), # pes abrem no deslize p/ nao cobrir boca/bochecha (integracao r12)
 			0.1 + lift + ab * 0.16 - sb * 0.02,
 			sin(ph) * 0.2 * rb * (1.0 - ab) - sb * 0.42 - ab * 0.08)
-		foot.rotation.x = -cos(ph) * 0.55 * rb + sb * 0.5 + ab * 0.4
+		foot.rotation.x = -cos(ph) * 0.55 * rb * (1.0 - ab) + sb * 0.5 + ab * 0.4 # r17: sem tesoura no pulo
 		# Bracinhos em oposicao; no ar abrem p/ cima; deslize p/ tras
 		var arm := _bp("arm%d" % side)
 		var swing := -sin(ph) * 0.75 * rb
@@ -2686,6 +2688,8 @@ func _apply_scenario(idx: int) -> void:
 		sun_disc.visible = idx != 2
 	if sun_halo:
 		sun_halo.visible = idx != 2
+	if petals_ref:
+		petals_ref.visible = idx != 4 # r17: sem petalas sakura na fazenda
 	_rebuild_slots()
 	if _scenario_tween and _scenario_tween.is_valid():
 		_scenario_tween.kill()
@@ -3283,7 +3287,7 @@ func _build_background() -> void:
 	_merged(_bg_balloon, blit, true, 420.0, false)
 	# Sol inteiro a esquerda, abaixo das pilulas do HUD (antes atras
 	# delas), halo contido.
-	sun_disc = _blob(root, 4.6, Vector3(-23, 14.2, -108),
+	sun_disc = _blob(self, 4.6, Vector3(-23, 14.2, -108),
 		Color(1.0, 0.9, 0.45), Vector3.ONE, 2.2, false)
 	sun_disc.material_override = _mat(Color(1.0, 0.88, 0.55), 2.2, 0.0, 0.0)
 	var halo_mat := StandardMaterial3D.new()
@@ -3298,7 +3302,7 @@ func _build_background() -> void:
 	halo.position = sun_disc.position
 	halo.scale = Vector3(8.0, 8.0, 8.0)
 	halo.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	root.add_child(halo)
+	add_child(halo)
 	sun_halo = halo
 	# Nuvens: 4 nodulos inteiros dentro do cone, geometria local
 	# (o _process desloca o no e recicla em +-36, sem pop visivel).
@@ -3310,7 +3314,7 @@ func _build_background() -> void:
 		var cloud := Node3D.new()
 		cloud.position = Vector3(cs[0], cs[1], cs[2])
 		cloud.scale = Vector3.ONE * cs[3]
-		root.add_child(cloud)
+		add_child(cloud)
 		var carr: Array = []
 		for puff in [[-3.4, 0.0, 2.0], [-1.2, 0.55, 2.6], [1.2, 0.45, 2.8],
 				[3.4, 0.0, 2.0], [0.0, -0.5, 2.4]]:
@@ -3851,7 +3855,8 @@ func _make_marshmallow() -> Node3D:
 	# Original do mundo doce.
 	var node := Node3D.new()
 	var branco := Color(1.0, 0.97, 0.94)
-	var rosa := Color(0.99, 0.62, 0.76) # rosa pastel, sem alternancia regular
+	var rosa := Color(0.97, 0.44, 0.66) # r17: rosa fundo (pastel lavava contra o fundo rosa, juiz r16)
+	var rosa_fundo := Color(0.95, 0.36, 0.6) # r17: peca maior/mais baixa, um degrau mais fundo
 	var rosa_forte := Color(0.88, 0.28, 0.48)
 	var tostado := Color(0.93, 0.64, 0.36)
 	var fio_col := Color(0.45, 0.26, 0.2)
@@ -3870,7 +3875,7 @@ func _make_marshmallow() -> Node3D:
 	var hs := [0.7, 0.8, 0.52, 0.66]
 	var tops := [2.3, 2.24, 2.2, 2.18]
 	var tilts := [7.0, -6.0, 9.0, -8.0]
-	var cols := [branco, rosa, rosa, branco]
+	var cols := [branco, rosa_fundo, rosa, branco]
 	for i in range(4):
 		var x: float = xs[i]
 		var z: float = zs[i]
@@ -6784,9 +6789,9 @@ func _obstacle_face(root: Node3D, visual: String) -> void:
 		"pirulito", "varal":
 			cy = 1.62
 			cz = 0.16
-		"marshmallow": # r15: placa menor, fundo 1,45 (vao livre visivel)
+		"marshmallow": # r15/r17: placa menor, fundo 1,45; cz a frente das pecas do meio (juiz r16)
 			cy = 1.6
-			cz = 0.2
+			cz = 0.36
 			w = 1.15
 			ph = 0.3
 		"porquinho": # r15: placa embaixo do focinho (focinho livre)
