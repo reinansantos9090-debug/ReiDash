@@ -6,7 +6,7 @@ const LANES := [-2.2, 0.0, 2.2]
 const GRAVITY := 32.0
 const JUMP_VELOCITY := 11.0 ## C1: era 12.0
 const CHARACTERS := [
-	{name = "Sakura", slug = "sakura", kind = "fox", price = 0, color = Color(1.0, 0.62, 0.75), accent = Color(0.91, 0.24, 0.44), belly = Color(1.0, 0.91, 0.94), cheek = Color(1.0, 0.41, 0.59)},
+	{name = "Sakura", slug = "sakura", kind = "fox", price = 0, color = Color(0.98, 0.5, 0.68), accent = Color(0.91, 0.24, 0.44), belly = Color(1.0, 0.91, 0.94), cheek = Color(1.0, 0.41, 0.59)},
 	{name = "Sol", slug = "sol", kind = "sun", price = 250, color = Color(1.0, 0.82, 0.25), accent = Color(0.96, 0.55, 0.13), belly = Color(1.0, 0.95, 0.75), cheek = Color(1.0, 0.59, 0.35)},
 	{name = "Menta", slug = "menta", kind = "leaf", price = 500, color = Color(0.44, 0.88, 0.67), accent = Color(0.13, 0.67, 0.43), belly = Color(0.88, 1.0, 0.94), cheek = Color(1.0, 0.59, 0.67)},
 	{name = "Céu", slug = "ceu", kind = "cap", price = 800, color = Color(0.38, 0.75, 1.0), accent = Color(0.15, 0.41, 0.86), belly = Color(0.88, 0.96, 1.0), cheek = Color(1.0, 0.63, 0.75)},
@@ -136,6 +136,7 @@ var ui_char_big_name: Label
 var ui_char_big_status: Label
 var ui_char_equip_btn: Button
 var ui_char_cards: Array = []
+var ui_char_locks: Array = []
 var ui_char_card_status: Array = []
 var ui_menu_char_thumb: TextureRect
 var ui_menu_char_name: Label
@@ -248,7 +249,7 @@ const SCENARIOS := [
 	},
 	{ # 3 doce (principal): ceu rosa pastel, estrada de chocolate
 		sky_top = Color(1.0, 0.56, 0.75), sky_horizon = Color(1.0, 0.78, 0.87),
-		fog = Color(1.0, 0.72, 0.84), fog_begin = 60.0, fog_end = 150.0,
+		fog = Color(1.0, 0.72, 0.84), fog_begin = 78.0, fog_end = 165.0,
 		sun_color = Color(1.0, 0.94, 0.82), sun_energy = 0.82,
 		ambient_color = Color(0.98, 0.72, 0.82), ambient_energy = 0.16,
 		saturation = 1.26, contrast = 1.1, brightness = 0.94, glow_threshold = 0.95,
@@ -769,6 +770,10 @@ func _make_candy_props(index: int, z: float) -> Node3D:
 			_mcyl(lit, Vector3(px, 3.55, 0), 0.95, 0.95, 0.22, c, Vector3(PI * 0.5, 0, 0))
 			_mcyl(lit, Vector3(px, 3.55, 0.02), 0.62, 0.62, 0.26, Color.WHITE, Vector3(PI * 0.5, 0, 0))
 			_mcyl(lit, Vector3(px, 3.55, 0.04), 0.34, 0.34, 0.3, c.lightened(0.15), Vector3(PI * 0.5, 0, 0))
+			for a in range(4):
+				var ang := float(a) * PI * 0.5 + 0.4
+				_mb(lit, Vector3(px + cos(ang) * 0.55, 3.55 + sin(ang) * 0.55, 0.16),
+					Vector3(0.62, 0.3, 0.06), Color.WHITE, ang)
 		else:
 			_msph(det, Vector3(side * 6.1, 0.62, 0), 0.78, c.lightened(0.12), Vector3(1.15, 0.78, 1.15))
 			_msph(det, Vector3(side * 5.4, 0.95, 0.5), 0.5, c.lightened(0.3), Vector3(1.1, 0.75, 1.1))
@@ -1216,9 +1221,7 @@ func _build_player() -> void:
 		Vector3(0, 0.59, 0), c0.color, true)
 	body_parts["torso"] = torso
 	_ch_reg("main_parts", torso, true)
-	# Mancha clara pequena embaixo do rosto (sem barriga grande, sem alvo)
-	_ch_reg("belly_parts", _rbox(body, Vector3(0.46, 0.34, 0.16), 0.08,
-		Vector3(0, 0.26, -0.38), c0.belly))
+	# Sem mancha/barriga: corpo liso, rosto e o destaque (juiz)
 	# Rosto: olhos grandes com brilho, bochechas e boquinha em arco
 	for side in [-1, 1]:
 		var eye := _pivot(body, Vector3(side * 0.22, 0.78, -0.45))
@@ -1244,8 +1247,10 @@ func _build_player() -> void:
 	for side in [-1, 1]:
 		var foot := _pivot(rig, Vector3(side * 0.25, 0.1, 0))
 		body_parts["foot%d" % side] = foot
-		_rbox(foot, Vector3(0.32, 0.17, 0.48), 0.08,
-			Vector3(0, 0, -0.06), Color(0.13, 0.12, 0.2), true)
+		_rbox(foot, Vector3(0.38, 0.2, 0.56), 0.09,
+			Vector3(0, -0.01, -0.08), Color(0.13, 0.12, 0.2), true)
+		_rbox(foot, Vector3(0.38, 0.07, 0.56), 0.03,
+			Vector3(0, -0.1, -0.08), Color.WHITE)
 	# Acessorios de topo: um grupo por personagem, so o equipado aparece
 	var acc := _pivot(body, Vector3(0, 1.16, 0))
 	body_parts["acc"] = acc
@@ -1503,9 +1508,9 @@ func _update_hud() -> void:
 	_ui_update_chip("sneakers", sneakers_t, 9.0)
 	_ui_update_chip("multi", multi_t, 12.0)
 	if ui_hint_pill:
-		ui_hint_pill.visible = started and alive and distance < 45.0
+		ui_hint_pill.visible = started and alive and distance < 30.0
 		if ui_hint_pill.visible:
-			ui_hint_pill.modulate = Color(1, 1, 1, clampf(1.0 - (distance - 25.0) / 20.0, 0.0, 1.0))
+			ui_hint_pill.modulate = Color(1, 1, 1, clampf(1.0 - (distance - 14.0) / 16.0, 0.0, 1.0))
 	if started and alive and not ui_record_shown and ui_best_before_run > 0 and int(distance) > ui_best_before_run:
 		ui_record_shown = true
 		ui_record_pill.visible = true
@@ -1579,7 +1584,7 @@ func _start_run() -> void:
 	spawn_timer = 1.7 # primeiro obstaculo so depois de respirar
 	player.position = Vector3.ZERO
 	player.rotation = Vector3.ZERO
-	player.scale = Vector3.ONE * 1.45
+	player.scale = Vector3.ONE * 1.02 # ~19% da largura (juiz)
 	menu.visible = false
 	if char_screen: char_screen.visible = false
 	gameover.visible = false
@@ -1979,6 +1984,11 @@ func _process(delta: float) -> void:
 			item.node.position.y = lerpf(item.node.position.y, player.position.y + 1.0, minf(delta * 7.0, 1.0))
 		if item.kind == "coin":
 			item.node.rotation.y += delta * 4.5
+		if item.kind == "block_pickup":
+			item.node.rotation.y = sin(anim_t * 3.0 + item.node.position.z) * 0.35
+			item.node.position.y = 0.85 + sin(anim_t * 4.0 + item.node.position.z * 0.5) * 0.12
+		if item.kind == "wall" and item.node.has_meta("wall_check"):
+			(item.node.get_meta("wall_check") as Node3D).visible = blocks >= int(item.node.get_meta("wall_num", 3))
 		var z: float = item.node.position.z
 		var dx_real := absf(player.position.x - LANES[item.lane])
 		var swept := speed * delta + 0.7
@@ -2666,8 +2676,8 @@ func _build_background() -> void:
 	var hill_cols := [Color(0.3, 0.78, 0.52), Color(0.95, 0.48, 0.7), Color(0.55, 0.48, 0.92)]
 	for i in range(7):
 		var hx := -72.0 + float(i) * 24.0
-		_msph(det, Vector3(hx, -3.0, -118.0 - float(i % 2) * 14.0),
-			17.0 + float(i % 3) * 3.0, hill_cols[i % 3], Vector3(1.25, 0.52, 0.8))
+		_msph(det, Vector3(hx, -1.5, -102.0 - float(i % 2) * 12.0),
+			18.0 + float(i % 3) * 3.0, hill_cols[i % 3], Vector3(1.25, 0.58, 0.8))
 	var house_cols := [Color(1.0, 0.82, 0.88), Color(0.80, 0.94, 0.88),
 		Color(0.86, 0.88, 1.0), Color(1.0, 0.90, 0.76)]
 	for side in [-1, 1]:
@@ -2688,7 +2698,7 @@ func _build_background() -> void:
 	_mb(det, Vector3(24, 22.6, -118), Vector3(2.2, 2.0, 2.2), Color(0.55, 0.38, 0.26))
 	_merged(root, det, false, 420.0, false)
 	_merged(root, lit, true, 420.0, false)
-	sun_disc = _blob(root, 7.5, Vector3(-30, 42, -152), Color(1.0, 0.92, 0.6),
+	sun_disc = _blob(root, 8.5, Vector3(-19, 29, -132), Color(1.0, 0.9, 0.45),
 		Vector3.ONE, 2.2, false)
 	sun_disc.material_override = _mat(Color(1.0, 0.88, 0.55), 2.2, 0.0, 0.0)
 	var halo_mat := StandardMaterial3D.new()
@@ -4082,33 +4092,42 @@ func _build_menu(layer: CanvasLayer) -> void:
 	var sheet_vbox := VBoxContainer.new()
 	sheet_vbox.add_theme_constant_override("separation", 12)
 	ui_sheet.add_child(sheet_vbox)
+	# Ordem do checklist: JOGAR amarelo logo abaixo do centro, 4 quadrados
+	# com icone sob ele, conteudo da aba, frase objetivo no rodape.
+	var play := _ui_button(sheet_vbox, "▶  JOGAR", 56, Color(0.98, 0.8, 0.16), Vector2(0, 96), Color(0.35, 0.25, 0.02))
+	play.pressed.connect(_start_run)
 	var tabs := HBoxContainer.new()
 	tabs.add_theme_constant_override("separation", 10)
 	sheet_vbox.add_child(tabs)
-	for t in ["Personagens", "Mundos", "Missões", "Config."]:
+	var tab_defs := [["☺", "Personagens"], ["🌍", "Mundos"], ["★", "Missões"], ["⚙", "Config."]]
+	for td in tab_defs:
 		var idx := ui_tab_buttons.size()
-		var tb := _ui_button(tabs, t, 29, Color(0.88, 0.86, 0.98), Vector2(0, 56), Color(0.2, 0.18, 0.45))
+		var tb := _ui_button(tabs, "%s\n%s" % [td[0], td[1]], 25, Color(0.88, 0.86, 0.98), Vector2(0, 92), Color(0.2, 0.18, 0.45))
 		tb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		tb.pressed.connect(func() -> void: _show_tab(idx))
+		if idx == 0:
+			tb.pressed.connect(func() -> void:
+				_show_tab(0)
+				_open_char_screen())
+		else:
+			tb.pressed.connect(func() -> void: _show_tab(idx))
 		ui_tab_buttons.append(tb)
 	var content := Control.new()
-	content.custom_minimum_size = Vector2(0, 300)
+	content.custom_minimum_size = Vector2(0, 208)
 	content.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	sheet_vbox.add_child(content)
 	_build_char_page(content)
 	_build_worlds_page(content)
 	_build_missions_page(content)
 	_build_shop_page(content)
-	var play := _ui_button(sheet_vbox, "▶  JOGAR", 56, Color(0.98, 0.8, 0.16), Vector2(0, 100), Color(0.35, 0.25, 0.02))
-	play.pressed.connect(_start_run)
+	var objective := _label(sheet_vbox, "Colete bloquinhos, quebre paredes e corra o mais longe que conseguir!", 24, Color(0.45, 0.42, 0.6))
+	objective.add_theme_constant_override("outline_size", 0)
+	objective.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_show_tab(0)
 	menu.visibility_changed.connect(_on_menu_visibility_changed)
 	_on_menu_shown()
 
 
 func _build_char_page(content: Control) -> void:
-	# Aba Personagens: um unico caminho p/ a tela cheia (sem duplicar nome/
-	# miniatura; o heroi 3D na cena e o personagem equipado).
 	var page := VBoxContainer.new()
 	page.set_anchors_preset(Control.PRESET_FULL_RECT)
 	page.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -4118,9 +4137,7 @@ func _build_char_page(content: Control) -> void:
 	ui_tab_pages.append(page)
 	var hint := _label(page, "12 bloquinhos fofos para colecionar", 30, Color(0.35, 0.3, 0.55))
 	hint.add_theme_constant_override("outline_size", 0)
-	var open_btn := _ui_button(page, "VER PERSONAGENS", 38, UI_ORANGE, Vector2(0, 92))
-	open_btn.pressed.connect(_open_char_screen)
-	var hint2 := _label(page, "Compre e equipe com as moedas da corrida", 26, Color(0.45, 0.42, 0.6))
+	var hint2 := _label(page, "Toque em Personagens para comprar e equipar\ncom as moedas da corrida", 26, Color(0.45, 0.42, 0.6))
 	hint2.add_theme_constant_override("outline_size", 0)
 
 
@@ -4182,10 +4199,10 @@ func _build_char_screen(layer: CanvasLayer) -> void:
 	ui_char_big_thumb.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	ui_char_big_thumb.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	ui_char_big_thumb.set_anchors_preset(Control.PRESET_FULL_RECT)
-	ui_char_big_thumb.offset_left = 170
-	ui_char_big_thumb.offset_right = -170
-	ui_char_big_thumb.offset_top = 6
-	ui_char_big_thumb.offset_bottom = -6
+	ui_char_big_thumb.offset_left = 205
+	ui_char_big_thumb.offset_right = -205
+	ui_char_big_thumb.offset_top = 22
+	ui_char_big_thumb.offset_bottom = -22
 	bg.add_child(ui_char_big_thumb)
 	ui_char_big_name = _label(vbox, "", 52, Color(0.16, 0.16, 0.48))
 	ui_char_big_name.add_theme_constant_override("outline_size", 0)
@@ -4249,6 +4266,18 @@ func _build_char_screen(layer: CanvasLayer) -> void:
 		st.offset_bottom = -4
 		ui_char_card_status.append(st)
 		ui_char_status.append(st)
+		var lock := PanelContainer.new()
+		lock.add_theme_stylebox_override("panel", _ui_style(Color(0.2, 0.18, 0.42, 0.92), 18))
+		lock.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+		lock.offset_left = -42
+		lock.offset_right = -6
+		lock.offset_top = 6
+		lock.offset_bottom = 42
+		lock.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		b.add_child(lock)
+		var lock_l := _label(lock, "🔒", 20)
+		lock_l.add_theme_constant_override("outline_size", 0)
+		ui_char_locks.append(lock)
 	var back := _ui_button(vbox, "VOLTAR", 38, Color(0.88, 0.86, 0.98),
 		Vector2(0, 78), Color(0.2, 0.18, 0.45))
 	back.pressed.connect(func() -> void: char_screen.visible = false)
@@ -4522,6 +4551,8 @@ func _refresh_char_cards() -> void:
 		b.add_theme_stylebox_override("pressed", _ui_style(bg.darkened(0.06), 24, border, border_w, 8, 8))
 		b.modulate = Color.WHITE if unlocked[i] or i == char_preview \
 			else Color(0.78, 0.78, 0.86)
+		if i < ui_char_locks.size():
+			(ui_char_locks[i] as Control).visible = not unlocked[i]
 
 func _ui_update_chip(kind: String, t: float, max_t: float, fixed_text := "") -> void:
 	if not ui_power_chips.has(kind):
@@ -4575,9 +4606,9 @@ func _on_menu_shown() -> void:
 	# Vitrine: boneco de frente para a camera, um pouco atras, acima da folha.
 	# _start_run() ja reseta posicao/rotacao/escala, entao a corrida nao herda a pose.
 	if player:
-		player.position = Vector3(0, 0, -6.4)
+		player.position = Vector3(0, 1.05, -4.6)
 		player.rotation = Vector3.ZERO
-		player.scale = Vector3.ONE * 1.55
+		player.scale = Vector3.ONE * 1.08 # menu inteiro, sem corte
 	run_time = 0.0
 	for item in items:
 		item.node.queue_free()
@@ -5944,21 +5975,21 @@ func _spawn_block_line(lane_i: int) -> void:
 	block_color_i += 1
 	if not _block_meshes.has(col):
 		var arr: Array = []
-		_mb(arr, Vector3.ZERO, Vector3(0.62, 0.68, 0.55), col)
-		_msph(arr, Vector3(-0.15, 0.08, 0.29), 0.09, Color.WHITE, Vector3(1, 1.2, 0.4))
-		_msph(arr, Vector3(0.15, 0.08, 0.29), 0.09, Color.WHITE, Vector3(1, 1.2, 0.4))
-		_msph(arr, Vector3(-0.15, 0.06, 0.33), 0.05, Color(0.14, 0.13, 0.22), Vector3(1, 1.2, 0.4))
-		_msph(arr, Vector3(0.15, 0.06, 0.33), 0.05, Color(0.14, 0.13, 0.22), Vector3(1, 1.2, 0.4))
-		_msph(arr, Vector3(-0.24, -0.1, 0.29), 0.07, Color(1, 0.6, 0.7), Vector3(1.1, 0.65, 0.35))
-		_msph(arr, Vector3(0.24, -0.1, 0.29), 0.07, Color(1, 0.6, 0.7), Vector3(1.1, 0.65, 0.35))
+		_mb(arr, Vector3.ZERO, Vector3(0.8, 0.86, 0.68), col)
+		_msph(arr, Vector3(-0.19, 0.1, 0.36), 0.11, Color.WHITE, Vector3(1, 1.2, 0.4))
+		_msph(arr, Vector3(0.19, 0.1, 0.36), 0.11, Color.WHITE, Vector3(1, 1.2, 0.4))
+		_msph(arr, Vector3(-0.19, 0.08, 0.41), 0.065, Color(0.14, 0.13, 0.22), Vector3(1, 1.2, 0.4))
+		_msph(arr, Vector3(0.19, 0.08, 0.41), 0.065, Color(0.14, 0.13, 0.22), Vector3(1, 1.2, 0.4))
+		_msph(arr, Vector3(-0.3, -0.13, 0.36), 0.09, Color(1, 0.6, 0.7), Vector3(1.1, 0.65, 0.35))
+		_msph(arr, Vector3(0.3, -0.13, 0.36), 0.09, Color(1, 0.6, 0.7), Vector3(1.1, 0.65, 0.35))
 		_block_meshes[col] = _merged_mesh(arr)
 	for i in range(5):
 		var node := Node3D.new()
-		node.position = Vector3(LANES[lane_i], 0.75, -66.0 - i * 2.1)
+		node.position = Vector3(LANES[lane_i], 0.85, -66.0 - i * 2.3)
 		add_child(node)
 		var inst := MeshInstance3D.new()
 		inst.mesh = _block_meshes[col]
-		inst.material_override = _merged_material(false)
+		inst.material_override = _merged_material(true)
 		inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		node.add_child(inst)
 		items.append({node = node, kind = "block_pickup", lane = lane_i, passed = false, col = col})
@@ -5978,7 +6009,10 @@ func _make_wall(num: int) -> Node3D:
 	var seal := _cylinder(node, 0.52, 0.52, 0.16, Vector3(0, 1.85, 0.3), Color.WHITE, Vector3(PI * 0.5, 0, 0), 24)
 	seal.material_override = _mat(Color.WHITE, 0.35)
 	_label3d(node, str(num), Vector3(0, 1.85, 0.42), 0.011, Color(0.35, 0.25, 0.75))
+	var check := _label3d(node, "✓", Vector3(0.62, 2.42, 0.42), 0.012, Color(0.15, 0.75, 0.35))
+	check.visible = false
 	node.set_meta("wall_num", num)
+	node.set_meta("wall_check", check)
 	return node
 
 func _make_monster() -> Node3D:
@@ -6010,7 +6044,7 @@ func _build_worlds_page(content: Control) -> void:
 		[2, "Noite Estrelada", Color(0.4, 0.38, 0.8)]]
 	for w in worlds:
 		var wi: int = w[0]
-		var b := _ui_button(page, str(w[1]), 30, w[2], Vector2(0, 52))
+		var b := _ui_button(page, str(w[1]), 27, w[2], Vector2(0, 40))
 		b.pressed.connect(func() -> void:
 			world_idx = wi
 			scenario = wi
