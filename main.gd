@@ -2999,6 +2999,11 @@ func _apply_scenario(idx: int) -> void:
 	var tw := create_tween().set_parallel(true)
 	_scenario_tween = tw
 	var dur := 0.01 if farm_now != farm_was else 2.5
+	if farm_now != farm_was:
+		sky_mat_ref.sky_top_color = p.sky_top
+		sky_mat_ref.sky_horizon_color = p.sky_horizon
+		sky_mat_ref.ground_horizon_color = p.sky_horizon
+		env_ref.fog_light_color = p.fog
 	tw.tween_property(sky_mat_ref, "sky_top_color", p.sky_top, dur)
 	tw.tween_property(sky_mat_ref, "sky_horizon_color", p.sky_horizon, dur)
 	tw.tween_property(sky_mat_ref, "ground_horizon_color", p.sky_horizon, dur)
@@ -5579,7 +5584,7 @@ func _build_hud(layer: CanvasLayer) -> void:
 	# Poderes ativos
 	var powers := VBoxContainer.new()
 	powers.offset_left = 20
-	powers.offset_top = 150
+	powers.offset_top = 212
 	powers.offset_right = 320
 	powers.offset_bottom = 460
 	powers.mouse_filter = Control.MOUSE_FILTER_IGNORE
