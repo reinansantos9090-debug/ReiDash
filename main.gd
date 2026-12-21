@@ -253,6 +253,13 @@ const SCENARIOS := [
 		ambient_color = Color(0.98, 0.72, 0.82), ambient_energy = 0.16,
 		saturation = 1.26, contrast = 1.1, brightness = 0.94, glow_threshold = 0.95,
 	},
+	{ # 4 fazenda: ceu azul, campos verdes, estrada roxa-azulada
+		sky_top = Color(0.25, 0.65, 0.98), sky_horizon = Color(0.75, 0.92, 1.0),
+		fog = Color(0.7, 0.88, 1.0), fog_begin = 65.0, fog_end = 155.0,
+		sun_color = Color(1.0, 0.95, 0.82), sun_energy = 0.95,
+		ambient_color = Color(0.65, 0.8, 0.95), ambient_energy = 0.22,
+		saturation = 1.18, contrast = 1.06, brightness = 0.98, glow_threshold = 0.95,
+	},
 ]
 var _scenario_tween: Tween
 var _mat_cache := {}
@@ -295,6 +302,18 @@ const SAKURA_MID := Color(0.90, 0.48, 0.64)
 const SAKURA_TOP := Color(0.97, 0.68, 0.80)
 const OBSTACLE_RED := Color(0.92, 0.14, 0.28)
 const OBSTACLE_NAVY := Color(0.08, 0.09, 0.22)
+var world_idx := 3 # 3=doce, 4=fazenda, 0=dia, 1=por-do-sol, 2=noite
+var blocks := 0
+var block_color_i := 0
+var _rows_since_blocks := 0
+var _speedup_i := 0
+var ui_block_label: Label
+var ui_block_dot: Panel
+var ui_banner: Label
+var magnet_rings: Array = []
+var farm_bg: Node3D
+var candy_bg: Node3D
+var windmill_blades: Node3D
 var combo_streak := 0
 var combo_mult := 1
 var _row_seq := 0
@@ -395,7 +414,7 @@ func _ready() -> void:
 	add_child(music_player)
 	_build_fx()
 	dust_ref = GPUParticles3D.new()
-	dust_ref.amount = 42
+	dust_ref.amount = 64
 	dust_ref.lifetime = 0.55
 	dust_ref.position = Vector3(0, 0.12, 0.45)
 	var dm := ParticleProcessMaterial.new()
@@ -410,10 +429,12 @@ func _ready() -> void:
 	var dust_mesh := SphereMesh.new()
 	dust_mesh.radius = 0.055
 	dust_mesh.height = 0.18
-	dust_mesh.material = _fx_mat(Color(1, 0.95, 0.88, 0.55))
+	dust_mesh.material = _fx_mat(Color(1, 1, 1, 0.85)) # poeira branca nos pes
 	dust_ref.draw_pass_1 = dust_mesh
 	player.add_child(dust_ref)
 	_build_shield_bubble()
+	_build_farm_background()
+	_build_magnet_rings()
 
 # ---------- utilidades ----------
 func _mat(color: Color, emission := 0.0, outline := 0.024, rim := 0.06) -> StandardMaterial3D:
@@ -721,6 +742,8 @@ func _build_track() -> void:
 
 # Pirulitos e casinhas pastel originais nas laterais (so na zona doce).
 func _make_candy_props(index: int, z: float) -> Node3D:
+	if world_idx == 4:
+		return _make_farm_props(index, z)
 	# Props doces originais FUNDIDOS (2 draw calls/slot): casinha, pirulito
 	# grande ou arbusto saturado a cada slot, alternando lado/tamanho.
 	var root := Node3D.new()
@@ -1465,6 +1488,8 @@ func _update_hud() -> void:
 	ui_coin_label.text = _ui_num(coins)
 	ui_dist_label.text = "%s m" % _ui_num(int(distance))
 	hud.text = _ui_num(int(score))
+	if ui_block_label:
+		ui_block_label.text = str(blocks)
 	if coins > ui_last_coins and started and ui_coin_pill:
 		if ui_coin_tween and ui_coin_tween.is_valid():
 			ui_coin_tween.kill()
@@ -1474,7 +1499,7 @@ func _update_hud() -> void:
 		ui_coin_tween.tween_property(ui_coin_pill, "scale", Vector2.ONE, 0.18).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	ui_last_coins = coins
 	_ui_update_chip("magnet", magnet_t, 9.0)
-	_ui_update_chip("shield", 1.0 if shield else 0.0, 1.0, "Escudo ativo")
+	_ui_update_chip("shield", 1.0 if shield else 0.0, 1.0, "Escudo PRONTO")
 	_ui_update_chip("sneakers", sneakers_t, 9.0)
 	_ui_update_chip("multi", multi_t, 12.0)
 	if ui_hint_pill:
@@ -1541,8 +1566,11 @@ func _start_run() -> void:
 	invuln_t = 0.0
 	revived = false
 	alive = true
-	scenario = 3
-	_apply_scenario(3)
+	scenario = world_idx
+	_apply_scenario(world_idx)
+	blocks = 0
+	_speedup_i = 0
+	_rows_since_blocks = 0
 	if sun_disc: sun_disc.visible = true
 	if sun_halo: sun_halo.visible = true
 	if not music_player.playing:
@@ -1638,15 +1666,23 @@ func _spawn_row() -> void:
 		var visual: String = cells[l]
 		if visual == "":
 			continue
-		var node := _make_obstacle(visual)
-		_obstacle_face(node, visual)
-		_bake_merged(node)
+		var node: Node3D
+		if visual == "parede":
+			node = _make_wall(clampi(2 + _tier(), 2, 5))
+		else:
+			node = _make_obstacle(visual)
+			_obstacle_face(node, visual)
+			_bake_merged(node)
 		node.position = Vector3(LANES[l], 0, -72)
 		add_child(node)
 		items.append({node = node, kind = _collision_kind(visual), lane = l, passed = false})
 		if visual == "bus":
 			has_bus = true
 	var free_lane: int = row.free
+	_rows_since_blocks += 1
+	if _rows_since_blocks >= 3 and cells[free_lane] == "":
+		_rows_since_blocks = 0
+		_spawn_block_line(free_lane)
 	_row_seq += 1
 	for item in items:
 		if not item.has("row_id"):
@@ -1761,7 +1797,7 @@ func _animate_player(delta: float) -> void:
 	var run_squash := cos(p * 2.0) * 0.055 * rb * (1.0 - ab) * (1.0 - sb)
 	var stretch := clampf(absf(velocity_y) * 0.008, 0.0, 0.13) * ab \
 		+ land_recover * 0.03 + rec_b * 0.04
-	var sy := 1.0 + run_squash + stretch - land_b * 0.16 - sb * 0.46 \
+	var sy := 1.0 + run_squash + stretch * 1.5 - land_b * 0.16 - sb * 0.62 \
 		- st_b * 0.1 + sin(anim_t * 2.0) * 0.015 * (1.0 - rb)
 	var sxz := 1.0 - run_squash * 0.7 - stretch * 0.55 + land_b * 0.11 \
 		+ sb * 0.3 + st_b * 0.08
@@ -1810,7 +1846,9 @@ func _animate_player(delta: float) -> void:
 	var blink := 0.12 if fmod(anim_t, 3.7) < 0.09 else 1.0
 	blink = minf(blink, 1.0 - st_b * 0.55)
 	for side in [-1, 1]:
-		_bp("eye%d" % side).scale.y = blink
+		var eye_p := _bp("eye%d" % side)
+		eye_p.scale.y = blink * (1.3 if ab > 0.5 else (0.3 if sb > 0.5 else 1.0))
+		eye_p.scale.x = 1.2 if ab > 0.5 else 1.0
 	# Morte: tomba e achata; reviver: pop elastico
 	anim_die_t += delta
 	anim_revive_t += delta
@@ -1872,6 +1910,16 @@ func _process(delta: float) -> void:
 			bird.position.x = -44.0
 	if wheel:
 		wheel.rotation.z += delta * 0.05
+	if windmill_blades and farm_bg and farm_bg.visible:
+		windmill_blades.rotation.z += delta * 0.7
+	for ri in range(magnet_rings.size()):
+		var ring: MeshInstance3D = magnet_rings[ri]
+		ring.visible = magnet_t > 0.0 and alive
+		if ring.visible:
+			var ph := fmod(anim_t * 1.4 + float(ri) * 0.5, 1.0)
+			ring.global_position = player.position + Vector3(0, 0.25 + ph * 1.5, 0)
+			var rs := 1.0 + ph * 0.7
+			ring.scale = Vector3(rs, 1, rs)
 	_fx_update(real_delta)
 	if not alive:
 		_animate_player(delta)
@@ -1879,7 +1927,7 @@ func _process(delta: float) -> void:
 		return
 	speed = minf(speed + delta * (0.16 + clampf(distance / 2500.0, 0.0, 1.0) * 0.1), 30.0) # rampa suave
 	distance += speed * delta
-	score += speed * delta * (2.0 if multi_t > 0.0 else 1.0) * float(combo_mult)
+	score += speed * delta * 2.2 * (2.0 if multi_t > 0.0 else 1.0) * float(combo_mult)
 	magnet_t = maxf(magnet_t - delta, 0.0)
 	sneakers_t = maxf(sneakers_t - delta, 0.0)
 	multi_t = maxf(multi_t - delta, 0.0)
@@ -1890,12 +1938,13 @@ func _process(delta: float) -> void:
 	if buffer_t <= 0.0:
 		input_buffer = ""
 	player.visible = true # bolha de invulneravel em vez de piscar sumindo
-	var new_scenario: int = [3, 0, 1, 2][int(distance / 600.0) % 4]
-	if new_scenario != scenario:
-		scenario = new_scenario
-		_apply_scenario(scenario)
-		if sun_disc: sun_disc.visible = scenario != 2
-		if sun_halo: sun_halo.visible = scenario != 2
+	# SPEED UP avisado nos marcos (comportamento medido nos videos)
+	var speedup_marks := [400.0, 900.0, 1500.0, 2300.0, 3300.0]
+	if _speedup_i < speedup_marks.size() and distance >= speedup_marks[_speedup_i]:
+		_speedup_i += 1
+		speed = minf(speed + 0.9, 30.0)
+		_show_banner("ACELEROU!")
+		_play_sfx("countdown_go")
 	_update_lane(delta)
 	if player.position.y > 0.0 or velocity_y > 0.0:
 		velocity_y -= GRAVITY * (GRAVITY_UP_MULT if velocity_y > 0.0 else GRAVITY_DOWN_MULT) * delta
@@ -1948,7 +1997,35 @@ func _process(delta: float) -> void:
 					if coins % 8 == 0:
 						_play_sfx("coin_combo")
 					_fx_spark(item.node.global_position)
+					_coin_fly()
 					to_remove.append(item)
+			elif item.kind == "block_pickup":
+				if absf(item.node.position.y - (player.position.y + 0.75)) < 1.3:
+					item.passed = true
+					blocks += 1
+					if ui_block_dot:
+						ui_block_dot.add_theme_stylebox_override("panel", _ui_style(item.col, 8, Color(1, 1, 1, 0.9), 2))
+					score += 15.0
+					_play_sfx("ui_click")
+					_fx_spark(item.node.global_position)
+					if blocks % 10 == 0:
+						score += 50.0
+						_show_banner("%d BLOQUINHOS! +50" % blocks)
+					to_remove.append(item)
+			elif item.kind == "wall":
+				var need: int = int(item.node.get_meta("wall_num", 3))
+				if blocks >= need:
+					item.passed = true
+					blocks -= need
+					score += 100.0
+					shake = maxf(shake, 0.3)
+					_play_sfx("shield_break")
+					_fx_power(item.node.global_position + Vector3(0, 1.4, 0), "multi")
+					_show_banner("PAREDE QUEBRADA! +100")
+					to_remove.append(item)
+				else:
+					_hit()
+					return
 			elif item.kind == "barrier":
 				if player.position.y < 0.8:
 					_hit()
@@ -2191,15 +2268,29 @@ func _apply_scenario(idx: int) -> void:
 		if idx == 3:
 			road_ref.material_override = _mat(Color(0.357, 0.227, 0.18), 0.0, 0.0, 0.0)
 			for w in walk_refs:
-				(w as MeshInstance3D).material_override = _mat(Color(0.79, 0.95, 0.87), 0.0, 0.0, 0.0)
+				(w as MeshInstance3D).material_override = _mat(Color(0.42, 0.88, 0.66), 0.0, 0.0, 0.0)
 			base_ref.material_override = _mat(Color(0.85, 0.62, 0.78), 0.0, 0.0, 0.0)
+		elif idx == 4:
+			road_ref.material_override = _mat(Color(0.29, 0.27, 0.55), 0.0, 0.0, 0.0)
+			for w in walk_refs:
+				(w as MeshInstance3D).material_override = _mat(Color(0.35, 0.85, 0.35), 0.0, 0.0, 0.0)
+			base_ref.material_override = _mat(Color(0.4, 0.82, 0.38), 0.0, 0.0, 0.0)
 		else:
 			road_ref.material_override = _tex_mat("res://assets/road_v3.png", Vector3(1, 20, 1))
 			for w in walk_refs:
 				(w as MeshInstance3D).material_override = _tex_mat("res://assets/sidewalk_v3.png", Vector3(1, 68, 1))
 			base_ref.material_override = _mat(Color(0.14, 0.26, 0.22), 0.0, 0.0, 0.0)
 	for c in candy_props:
-		(c as Node3D).visible = idx == 3
+		(c as Node3D).visible = true
+	if farm_bg:
+		farm_bg.visible = idx == 4
+	if candy_bg:
+		candy_bg.visible = idx != 4
+	if sun_disc:
+		sun_disc.visible = idx != 2
+	if sun_halo:
+		sun_halo.visible = idx != 2
+	_rebuild_slots()
 	if _scenario_tween and _scenario_tween.is_valid():
 		_scenario_tween.kill()
 	var tw := create_tween().set_parallel(true)
@@ -2569,6 +2660,7 @@ func _build_background() -> void:
 	# nuvens. Sem skyline, montanha, roda-gigante nem passaro poluindo.
 	var root := Node3D.new()
 	add_child(root)
+	candy_bg = root
 	var det: Array = []
 	var lit: Array = []
 	var hill_cols := [Color(0.3, 0.78, 0.52), Color(0.95, 0.48, 0.7), Color(0.55, 0.48, 0.92)]
@@ -3117,18 +3209,21 @@ func _make_obstacle(visual: String) -> Node3D:
 		"tires": return _make_tires()
 		"cart": return _make_cart()
 		"sign": return _make_sign()
+		"monstro": return _make_monster()
+		"parede": return _make_wall(3)
 		"awning": return _make_awning()
 	return _make_obra()
 
 func _collision_kind(visual: String) -> String:
 	match visual:
-		"obra", "crate", "tires", "cart": return "barrier"
+		"obra", "crate", "tires", "cart", "monstro": return "barrier"
+		"parede": return "wall"
 		"sign", "awning": return "block"
 		"bus": return "bus"
 	return "car"
 
 func _jump_visual() -> String:
-	var pool := ["obra", "obra", "crate", "tires", "cart"]
+	var pool := ["obra", "obra", "crate", "tires", "cart", "monstro"]
 	return pool[rng.randi() % pool.size()]
 
 func _slide_visual() -> String:
@@ -3340,6 +3435,16 @@ func _pattern_rows(name: String) -> Array:
 				_row(_cells_with(o, "car", "car"), 19.0, 0.75, "stair", o, f, o),
 				_row(_cells_with(f, "car", "car"), 19.0, 0.75, "stair", f, o, f),
 			]
+		"parede_bloquinhos":
+			# Parede numerada numa faixa; as outras tem pulo/deslize (alternativa justa)
+			var f4 := _near_lane()
+			var others4 := [0, 1, 2]
+			others4.erase(f4)
+			var cells4 := ["", "", ""]
+			cells4[f4] = "parede"
+			cells4[others4[0]] = _jump_visual()
+			cells4[others4[1]] = _slide_visual()
+			return [_row(cells4, 21.0, 0.78, "line", f4, _plan_free, f4)]
 		"pirulito_gate":
 			var f := _near_lane()
 			return [
@@ -3387,7 +3492,7 @@ func _queue_pattern() -> void:
 			0: _pattern_bag = ["single", "double_gap", "jump_wall", "slide_wall", "single", "double_gap"]
 			1: _pattern_bag = ["double_gap", "jump_wall", "slide_wall", "zigzag_cars", "car_gate", "jump_slide", "slide_jump", "bus_stop", "single"]
 			2: _pattern_bag = ["double_gap", "zigzag_cars", "car_gate", "jump_slide", "slide_jump", "mixed_steps", "bus_stop", "jump_wall", "slide_wall", "pirulito_gate", "docinho_steps"]
-			3: _pattern_bag = ["zigzag_cars", "car_gate", "jump_slide", "slide_jump", "double_jump", "mixed_steps", "slalom", "narrow", "bus_stop", "pirulito_gate"]
+			3: _pattern_bag = ["zigzag_cars", "car_gate", "jump_slide", "slide_jump", "double_jump", "mixed_steps", "slalom", "narrow", "bus_stop", "pirulito_gate", "parede_bloquinhos"]
 			_: _pattern_bag = ["zigzag_cars", "car_gate", "jump_slide", "slide_jump", "double_jump", "slalom", "narrow", "pirulito_gate", "docinho_steps", "mixed_steps"]
 		_pattern_bag.shuffle()
 	var name: String = _pattern_bag.pop_back()
@@ -3811,10 +3916,33 @@ func _build_hud(layer: CanvasLayer) -> void:
 	pts_title.add_theme_constant_override("outline_size", 0)
 	hud = _label(pts_v, "0", 56)
 	hud.add_theme_constant_override("outline_size", 0)
+	# Contador de bloquinhos sob o PONTOS
+	var block_pill := _ui_pill(ui_hud_root, Color(0.18, 0.16, 0.42, 0.92), 12, 5)
+	block_pill.anchor_left = 0.5
+	block_pill.anchor_right = 0.5
+	block_pill.offset_left = -72
+	block_pill.offset_right = 72
+	block_pill.offset_top = 124
+	block_pill.offset_bottom = 176
+	var block_row := HBoxContainer.new()
+	block_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	block_row.add_theme_constant_override("separation", 10)
+	block_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	block_pill.add_child(block_row)
+	ui_block_dot = _ui_dot(block_row, BLOCK_COLORS[0], 30, Color(1, 1, 1, 0.9))
+	ui_block_label = _label(block_row, "0", 34)
+	ui_banner = _label(ui_hud_root, "", 54, Color(1.0, 0.85, 0.24))
+	ui_banner.anchor_left = 0.5
+	ui_banner.anchor_right = 0.5
+	ui_banner.offset_left = -300
+	ui_banner.offset_right = 300
+	ui_banner.offset_top = 430
+	ui_banner.offset_bottom = 510
+	ui_banner.visible = false
 	# Poderes ativos
 	var powers := VBoxContainer.new()
 	powers.offset_left = 20
-	powers.offset_top = 152
+	powers.offset_top = 190
 	powers.offset_right = 320
 	powers.offset_bottom = 460
 	powers.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -3913,10 +4041,19 @@ func _build_menu(layer: CanvasLayer) -> void:
 	logo_row.add_theme_constant_override("separation", 0)
 	logo_row.rotation_degrees = -2.5
 	ui_logo_box.add_child(logo_row)
-	var rei := _label(logo_row, "Rei", 92)
-	rei.add_theme_constant_override("outline_size", 16)
-	var dash := _label(logo_row, "Dash", 92, UI_GOLD)
-	dash.add_theme_constant_override("outline_size", 16)
+	for slug in ["sakura", "nin"]:
+		var thumb := TextureRect.new()
+		thumb.texture = load("res://assets/bloquinhos/%s.png" % slug)
+		thumb.custom_minimum_size = Vector2(80, 80)
+		thumb.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		thumb.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		thumb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		logo_row.add_child(thumb)
+		if slug == "sakura":
+			var rei := _label(logo_row, "Rei", 88)
+			rei.add_theme_constant_override("outline_size", 16)
+			var dash := _label(logo_row, "Dash", 88, UI_GOLD)
+			dash.add_theme_constant_override("outline_size", 16)
 	_label(ui_logo_box, "Corrida infinita dos personagens do ReiAnix", 28, Color(0.92, 0.96, 1.0))
 	# Vitrine: area livre para o boneco 3D aparecer atras, com placa do nome
 	var showcase := Control.new()
@@ -3948,7 +4085,7 @@ func _build_menu(layer: CanvasLayer) -> void:
 	var tabs := HBoxContainer.new()
 	tabs.add_theme_constant_override("separation", 10)
 	sheet_vbox.add_child(tabs)
-	for t in ["Personagens", "Missões", "Loja"]:
+	for t in ["Personagens", "Mundos", "Missões", "Config."]:
 		var idx := ui_tab_buttons.size()
 		var tb := _ui_button(tabs, t, 29, Color(0.88, 0.86, 0.98), Vector2(0, 56), Color(0.2, 0.18, 0.45))
 		tb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -3959,9 +4096,10 @@ func _build_menu(layer: CanvasLayer) -> void:
 	content.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	sheet_vbox.add_child(content)
 	_build_char_page(content)
+	_build_worlds_page(content)
 	_build_missions_page(content)
 	_build_shop_page(content)
-	var play := _ui_button(sheet_vbox, "JOGAR", 54, UI_GREEN, Vector2(0, 96))
+	var play := _ui_button(sheet_vbox, "▶  JOGAR", 56, Color(0.98, 0.8, 0.16), Vector2(0, 100), Color(0.35, 0.25, 0.02))
 	play.pressed.connect(_start_run)
 	_show_tab(0)
 	menu.visibility_changed.connect(_on_menu_visibility_changed)
@@ -4185,8 +4323,13 @@ func _build_shop_page(content: Control) -> void:
 	page.add_theme_constant_override("separation", 12)
 	content.add_child(page)
 	ui_tab_pages.append(page)
-	var shop_title := _label(page, "Melhorias de poder", 34, Color(0.2, 0.18, 0.45))
+	var shop_title := _label(page, "Configurações e melhorias", 32, Color(0.2, 0.18, 0.45))
 	shop_title.add_theme_constant_override("outline_size", 0)
+	var snd := _ui_button(page, "Som: ligado", 28, Color(0.88, 0.86, 0.98), Vector2(0, 54), Color(0.2, 0.18, 0.45))
+	snd.pressed.connect(func() -> void:
+		muted = not muted
+		AudioServer.set_bus_mute(0, muted)
+		snd.text = "Som: desligado" if muted else "Som: ligado")
 	for kind in ["magnet", "sneakers", "multi"]:
 		var k: String = kind
 		var def: Dictionary = PROG_UPGRADES[k]
@@ -5239,12 +5382,18 @@ func _make_slot(index: int, z: float, _kinds: Dictionary) -> Node3D:
 	var det: Array = []
 	var lit: Array = []
 	var even := index % 2 == 0
+	var farm := world_idx == 4
 	if even:
-		_mb(det, Vector3(0, 0.012, 0), Vector3(8.6, 0.025, SLOT_LEN), Color(0.396, 0.267, 0.204))
+		_mb(det, Vector3(0, 0.012, 0), Vector3(8.6, 0.025, SLOT_LEN),
+			Color(0.34, 0.32, 0.62) if farm else Color(0.396, 0.267, 0.204))
 	for side in [-1, 1]:
-		_mb(lit, Vector3(side * 4.12, 0.03, 0), Vector3(0.36, 0.05, SLOT_LEN), Color(1.0, 0.36, 0.62))
+		_mb(lit, Vector3(side * 4.12, 0.03, 0), Vector3(0.36, 0.05, SLOT_LEN),
+			Color(0.92, 0.2, 0.28) if farm else Color(1.0, 0.36, 0.62))
+		if farm:
+			_mb(lit, Vector3(side * 4.42, 0.03, 0), Vector3(0.22, 0.05, SLOT_LEN), Color.WHITE)
 		_mb(det, Vector3(side * 8.8, 0.005, 0), Vector3(9.0, 0.03, SLOT_LEN),
-			Color(0.42, 0.88, 0.66) if even else Color(0.98, 0.6, 0.8))
+			(Color(0.35, 0.85, 0.35) if even else Color(0.55, 0.95, 0.45)) if farm
+			else (Color(0.42, 0.88, 0.66) if even else Color(0.98, 0.6, 0.8)))
 	for bx in [-1.1, 1.1]:
 		_mb(lit, Vector3(bx, 0.035, -0.6), Vector3(0.14, 0.04, 2.2), Color(1.0, 0.95, 0.84))
 	for side in [-1, 1]:
@@ -5685,3 +5834,218 @@ func _play_sfx(sname: String) -> void:
 		return
 	if sfx.has(sname):
 		(sfx[sname] as AudioStreamPlayer).play()
+
+# ---------- rodada 10 reforco: mundos, bloquinhos, parede ----------
+func _rebuild_slots() -> void:
+	if scenery.is_empty():
+		return
+	for s in scenery:
+		(s as Node3D).queue_free()
+	scenery.clear()
+	candy_props.clear()
+	for i in range(26):
+		var z := 10.0 - i * SLOT_LEN
+		scenery.append(_make_slot(i, z, {}))
+		var candy := _make_candy_props(i, z)
+		candy_props.append(candy)
+		scenery.append(candy)
+
+func _make_farm_props(index: int, z: float) -> Node3D:
+	# Fazenda original fundida: cerca, celeiro, arvore, ovelha, feno.
+	var root := Node3D.new()
+	root.position = Vector3(0, 0, z)
+	add_child(root)
+	var det: Array = []
+	var lit: Array = []
+	for side in [-1, 1]:
+		# cerca de madeira ao longo da estrada
+		for dz in [-2.4, 0.0, 2.4]:
+			_mb(det, Vector3(side * 5.3, 0.45, dz), Vector3(0.14, 0.9, 0.14), Color(0.55, 0.38, 0.24))
+		_mb(det, Vector3(side * 5.3, 0.72, 0), Vector3(0.08, 0.12, SLOT_LEN), Color(0.65, 0.46, 0.3))
+		_mb(det, Vector3(side * 5.3, 0.38, 0), Vector3(0.08, 0.12, SLOT_LEN), Color(0.65, 0.46, 0.3))
+		var kind := (index + (1 if side > 0 else 0)) % 4
+		if kind == 0:
+			var hx: float = side * 10.4
+			_mb(det, Vector3(hx, 1.4, 0), Vector3(3.6, 2.8, 3.4), Color(0.82, 0.25, 0.28))
+			_mcyl(det, Vector3(hx, 3.6, 0), 0.2, 2.9, 1.7, Color(0.55, 0.32, 0.24))
+			_mb(lit, Vector3(hx - side * 1.84, 1.0, 0), Vector3(0.1, 1.9, 1.4), Color(0.98, 0.95, 0.9))
+			_mb(det, Vector3(hx - side * 1.9, 1.0, 0), Vector3(0.06, 0.18, 1.5), Color(0.82, 0.25, 0.28), 0.7)
+			_mb(det, Vector3(hx - side * 1.9, 1.0, 0), Vector3(0.06, 0.18, 1.5), Color(0.82, 0.25, 0.28), -0.7)
+		elif kind == 1:
+			var tx: float = side * 8.6
+			_mb(det, Vector3(tx, 1.1, 0), Vector3(0.36, 2.2, 0.36), Color(0.5, 0.36, 0.24))
+			var copa: Color = [Color(0.3, 0.78, 0.4), Color(0.98, 0.62, 0.78), Color(0.98, 0.78, 0.35)][index % 3]
+			_msph(det, Vector3(tx, 3.0, 0), 1.55, copa, Vector3(1.1, 0.9, 1.1))
+			_msph(det, Vector3(tx - side * 0.9, 2.5, 0.4), 1.0, copa.lightened(0.12), Vector3(1.1, 0.8, 1.1))
+		elif kind == 2:
+			# ovelhinha: corpo branco fofo + cabecinha
+			var sx: float = side * 7.4
+			_msph(det, Vector3(sx, 0.62, 0), 0.62, Color(0.98, 0.97, 0.94), Vector3(1.25, 0.85, 0.95))
+			_msph(det, Vector3(sx - side * 0.72, 0.66, 0), 0.3, Color(0.35, 0.3, 0.36))
+			for lx in [-0.35, 0.35]:
+				_mb(det, Vector3(sx + lx, 0.18, 0.25), Vector3(0.13, 0.36, 0.13), Color(0.35, 0.3, 0.36))
+				_mb(det, Vector3(sx + lx, 0.18, -0.25), Vector3(0.13, 0.36, 0.13), Color(0.35, 0.3, 0.36))
+		else:
+			_mcyl(det, Vector3(side * 7.2, 0.62, 0), 0.62, 0.62, 1.1, Color(0.95, 0.8, 0.42), Vector3(0, 0, PI * 0.5))
+	_merged(root, det, false, 110.0, true)
+	_merged(root, lit, true, 110.0, false)
+	return root
+
+func _build_farm_background() -> void:
+	farm_bg = Node3D.new()
+	add_child(farm_bg)
+	var det: Array = []
+	var lit: Array = []
+	# montanhas roxas originais
+	for i in range(9):
+		var mx := -88.0 + float(i) * 22.0
+		_mcyl(det, Vector3(mx, 7.0, -128.0 - float(i % 2) * 16.0), 0.5, 17.0, 15.0 + float(i % 3) * 3.0,
+			Color(0.62, 0.55, 0.92) if i % 2 == 0 else Color(0.52, 0.46, 0.88))
+		_mcyl(lit, Vector3(mx, 13.6 + float(i % 3) * 1.5, -128.0 - float(i % 2) * 16.0), 0.4, 4.4, 4.0, Color.WHITE)
+	# moinho: torre + pas (pas giram em _process)
+	_mcyl(det, Vector3(-25, 8, -98), 2.2, 3.6, 16.0, Color(0.98, 0.94, 0.88))
+	_mcyl(det, Vector3(-25, 17.6, -98), 0.2, 3.0, 3.4, Color(0.82, 0.3, 0.32))
+	_msph(det, Vector3(27, 29, -112), 5.0, Color(0.95, 0.4, 0.55), Vector3(1, 1.12, 1))
+	_msph(det, Vector3(27, 29, -111.4), 5.05, Color(0.98, 0.95, 0.9), Vector3(0.45, 1.12, 0.4))
+	_mb(det, Vector3(27, 21.8, -112), Vector3(2.1, 1.9, 2.1), Color(0.55, 0.38, 0.26))
+	_merged(farm_bg, det, false, 420.0, false)
+	_merged(farm_bg, lit, true, 420.0, false)
+	windmill_blades = Node3D.new()
+	windmill_blades.position = Vector3(-25, 15.4, -94.2)
+	farm_bg.add_child(windmill_blades)
+	for i in range(4):
+		var blade := _box(windmill_blades, Vector3(0.9, 6.4, 0.18), Vector3(0, 3.2, 0), Color(0.98, 0.96, 0.92))
+		var holder := Node3D.new()
+		windmill_blades.add_child(holder)
+		holder.rotation.z = float(i) * PI * 0.5
+		blade.reparent(holder)
+	farm_bg.visible = false
+
+func _show_banner(text: String) -> void:
+	if not ui_banner:
+		return
+	ui_banner.text = text
+	ui_banner.visible = true
+	ui_banner.modulate = Color.WHITE
+	ui_banner.pivot_offset = ui_banner.size * 0.5
+	ui_banner.scale = Vector2.ONE * 0.6
+	var tw := create_tween()
+	tw.tween_property(ui_banner, "scale", Vector2.ONE, 0.28).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tw.tween_interval(1.1)
+	tw.tween_property(ui_banner, "modulate:a", 0.0, 0.4)
+	tw.tween_callback(func() -> void: ui_banner.visible = false)
+
+const BLOCK_COLORS := [Color(0.95, 0.35, 0.42), Color(0.35, 0.88, 0.45), Color(0.62, 0.45, 0.98),
+	Color(0.3, 0.7, 0.98), Color(0.98, 0.8, 0.25), Color(0.98, 0.5, 0.75)]
+var _block_meshes := {}
+
+func _spawn_block_line(lane_i: int) -> void:
+	var col: Color = BLOCK_COLORS[block_color_i % BLOCK_COLORS.size()]
+	block_color_i += 1
+	if not _block_meshes.has(col):
+		var arr: Array = []
+		_mb(arr, Vector3.ZERO, Vector3(0.62, 0.68, 0.55), col)
+		_msph(arr, Vector3(-0.15, 0.08, 0.29), 0.09, Color.WHITE, Vector3(1, 1.2, 0.4))
+		_msph(arr, Vector3(0.15, 0.08, 0.29), 0.09, Color.WHITE, Vector3(1, 1.2, 0.4))
+		_msph(arr, Vector3(-0.15, 0.06, 0.33), 0.05, Color(0.14, 0.13, 0.22), Vector3(1, 1.2, 0.4))
+		_msph(arr, Vector3(0.15, 0.06, 0.33), 0.05, Color(0.14, 0.13, 0.22), Vector3(1, 1.2, 0.4))
+		_msph(arr, Vector3(-0.24, -0.1, 0.29), 0.07, Color(1, 0.6, 0.7), Vector3(1.1, 0.65, 0.35))
+		_msph(arr, Vector3(0.24, -0.1, 0.29), 0.07, Color(1, 0.6, 0.7), Vector3(1.1, 0.65, 0.35))
+		_block_meshes[col] = _merged_mesh(arr)
+	for i in range(5):
+		var node := Node3D.new()
+		node.position = Vector3(LANES[lane_i], 0.75, -66.0 - i * 2.1)
+		add_child(node)
+		var inst := MeshInstance3D.new()
+		inst.mesh = _block_meshes[col]
+		inst.material_override = _merged_material(false)
+		inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		node.add_child(inst)
+		items.append({node = node, kind = "block_pickup", lane = lane_i, passed = false, col = col})
+
+func _make_wall(num: int) -> Node3D:
+	# Parede numerada original: azulejos brancos + numero grande em selo.
+	var node := Node3D.new()
+	var det: Array = []
+	var lit: Array = []
+	for ix in range(3):
+		for iy in range(4):
+			_mb(det, Vector3(-0.72 + ix * 0.72, 0.45 + iy * 0.72, 0), Vector3(0.68, 0.68, 0.42),
+				Color(0.97, 0.97, 1.0) if (ix + iy) % 2 == 0 else Color(0.9, 0.92, 0.98))
+	_mb(lit, Vector3(0, 3.42, 0), Vector3(2.3, 0.24, 0.5), Color(0.35, 0.88, 0.62))
+	_merged(node, det, false, 110.0, true)
+	_merged(node, lit, true, 110.0, false)
+	var seal := _cylinder(node, 0.52, 0.52, 0.16, Vector3(0, 1.85, 0.3), Color.WHITE, Vector3(PI * 0.5, 0, 0), 24)
+	seal.material_override = _mat(Color.WHITE, 0.35)
+	_label3d(node, str(num), Vector3(0, 1.85, 0.42), 0.011, Color(0.35, 0.25, 0.75))
+	node.set_meta("wall_num", num)
+	return node
+
+func _make_monster() -> Node3D:
+	# Monstrinho roxo original (obstaculo de pular).
+	var node := Node3D.new()
+	var purple := Color(0.55, 0.4, 0.92)
+	_sphere(node, 0.72, Vector3(0, 0.68, 0), purple, Vector3(1.05, 0.92, 0.9))
+	for side in [-1, 1]:
+		_cone(node, 0.02, 0.16, 0.44, Vector3(side * 0.42, 1.42, 0), Color(0.98, 0.8, 0.3), Vector3(0, 0, -side * 18))
+		_sphere(node, 0.17, Vector3(side * 0.27, 0.88, 0.58), Color.WHITE, Vector3(1, 1.15, 0.45))
+		_sphere(node, 0.09, Vector3(side * 0.27, 0.86, 0.68), Color(0.14, 0.13, 0.22), Vector3(1, 1.15, 0.45))
+		_sphere(node, 0.3, Vector3(side * 0.78, 0.55, 0), purple.darkened(0.15), Vector3(0.6, 1.0, 0.6))
+	for i in range(3):
+		_cone(node, 0.01, 0.07, 0.2, Vector3(-0.2 + i * 0.2, 0.48, 0.62), Color.WHITE, Vector3(180, 0, 0))
+	return node
+
+func _build_worlds_page(content: Control) -> void:
+	var page := VBoxContainer.new()
+	page.set_anchors_preset(Control.PRESET_FULL_RECT)
+	page.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	page.add_theme_constant_override("separation", 10)
+	page.alignment = BoxContainer.ALIGNMENT_CENTER
+	content.add_child(page)
+	ui_tab_pages.append(page)
+	var title := _label(page, "Escolha o mundo", 32, Color(0.2, 0.18, 0.45))
+	title.add_theme_constant_override("outline_size", 0)
+	var worlds := [[3, "Mundo Doce", Color(0.98, 0.5, 0.72)], [4, "Fazenda Verde", Color(0.35, 0.82, 0.42)],
+		[0, "Cidade Dia", Color(0.35, 0.7, 0.98)], [1, "Pôr-do-sol", Color(0.98, 0.6, 0.35)],
+		[2, "Noite Estrelada", Color(0.4, 0.38, 0.8)]]
+	for w in worlds:
+		var wi: int = w[0]
+		var b := _ui_button(page, str(w[1]), 30, w[2], Vector2(0, 52))
+		b.pressed.connect(func() -> void:
+			world_idx = wi
+			scenario = wi
+			_apply_scenario(wi)
+			_play_sfx("ui_click")
+			_show_banner(str(w[1]).to_upper()))
+
+func _build_magnet_rings() -> void:
+	for i in range(2):
+		var ring := MeshInstance3D.new()
+		var tm := TorusMesh.new()
+		tm.inner_radius = 1.05
+		tm.outer_radius = 1.18
+		tm.rings = 28
+		tm.ring_segments = 8
+		ring.mesh = tm
+		var m := StandardMaterial3D.new()
+		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		m.albedo_color = Color(1.0, 0.4, 0.68, 0.75)
+		m.cull_mode = BaseMaterial3D.CULL_DISABLED
+		m.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+		ring.material_override = m
+		ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		ring.visible = false
+		add_child(ring)
+		magnet_rings.append(ring)
+
+func _coin_fly() -> void:
+	if not ui_hud_root or coins % 2 != 0:
+		return
+	var dot := _ui_coin_dot(ui_hud_root, 34)
+	dot.position = Vector2(343, 760)
+	dot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var tw := create_tween().set_parallel(true)
+	tw.tween_property(dot, "position", Vector2(60, 30), 0.55).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	tw.tween_property(dot, "scale", Vector2.ONE * 0.55, 0.55)
+	tw.chain().tween_callback(dot.queue_free)
