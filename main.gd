@@ -718,8 +718,12 @@ func _load_best() -> void:
 		muted = _prog_bool(cfg.get_value("meta", "mudo", false), false)
 		vibrate_on = _prog_bool(cfg.get_value("meta", "vibracao", true), true)
 		best_score = _prog_int(cfg.get_value("recordes", "pontos", 0), 0, 0, 100000000)
-		tutorial_done_saved = _prog_bool(cfg.get_value("tutorial", "feito", false), false) \
-			or prog_total_runs > 0 # quem ja joga nunca ve o tutorial
+		# r19 QA: chave presente manda (morrer no tutorial nao o apaga);
+		# save antigo sem a chave: quem ja joga nunca ve o tutorial.
+		if cfg.has_section_key("tutorial", "feito"):
+			tutorial_done_saved = _prog_bool(cfg.get_value("tutorial", "feito", false), false)
+		else:
+			tutorial_done_saved = prog_total_runs > 0
 	_prog_ensure_daily()
 	_prog_check_completions()
 
@@ -6328,7 +6332,9 @@ func _pause_to_menu() -> void:
 
 func _notification(what: int) -> void:
 	# r19 C3: auto-pausa ao minimizar/perder foco (nunca despausa sozinho)
-	if what == NOTIFICATION_APPLICATION_FOCUS_OUT or what == NOTIFICATION_APPLICATION_PAUSED:
+	if what == NOTIFICATION_WM_GO_BACK_REQUEST:
+		_on_back_pressed() # r19 QA C-1: Voltar do Android (quit_on_go_back=false)
+	elif what == NOTIFICATION_APPLICATION_FOCUS_OUT or what == NOTIFICATION_APPLICATION_PAUSED:
 		if alive and not paused and resume_countdown <= 0.0:
 			_on_pause_pressed()
 
