@@ -5,6 +5,19 @@ extends Node3D
 const LANES := [-2.2, 0.0, 2.2]
 const GRAVITY := 32.0
 const JUMP_VELOCITY := 11.0 ## C1: era 12.0
+# r19 velocidade padrao Subway: largada agil, rampa continua decrescente,
+# teto em ~159 s. Moeda/pulo/near-miss NUNCA reduzem speed/time_scale/FOV.
+const SPEED_START := 14.0
+const SPEED_TOP := 24.0
+const SPEED_BANDS := [[16.0, 0.115], [18.5, 0.090], [20.5, 0.068],
+	[22.5, 0.050], [24.0, 0.034]]
+const SPEEDUP_AT := [16.0, 18.5, 20.5, 22.5]
+const COMBO_NAMES := {2: "Fofinho!", 3: "Arrasando!", 4: "Lendário!"}
+const POOL_CAP := 3
+const PREWARM_VISUALS := ["car", "bus", "obra", "crate", "tires", "cart",
+	"sign", "monstro", "awning", "bolo", "cerca", "pirulito", "varal",
+	"marshmallow", "porquinho", "vaquinha", "torre", "melancia",
+	"colmeia", "trator", "espantalho"]
 const CHARACTERS := [
 	{name = "Sakura", slug = "sakura", kind = "fox", price = 0, color = Color(0.98, 0.5, 0.68), accent = Color(0.91, 0.24, 0.44), belly = Color(1.0, 0.91, 0.94), cheek = Color(1.0, 0.41, 0.59)},
 	{name = "Sol", slug = "sol", kind = "sun", price = 250, color = Color(1.0, 0.82, 0.25), accent = Color(0.96, 0.55, 0.13), belly = Color(1.0, 0.95, 0.75), cheek = Color(1.0, 0.59, 0.35)},
@@ -27,7 +40,7 @@ var body_parts := {}
 var run_time := 0.0
 var velocity_y := 0.0
 var sliding := 0.0
-var speed := 10.5 # comeco calmo, igual a referencia
+var speed := SPEED_START # r19: largada agil estilo Subway
 var distance := 0.0
 var coins := 0
 var best := 0
@@ -66,10 +79,9 @@ var paused := false
 var pause_btn: Button
 var menu_info: Label
 var unlocked: Array = [true, false, false, false, false, false, false, false, false, false, false, false]
+var _mesh_cache := {}
 var env_ref: Environment
 var sky_mat_ref: ProceduralSkyMaterial
-var _mesh_cache := {}
-var _tex_cache := {}
 var hud_t := 0.0
 var land_squash := 0.0
 var dust_ref: GPUParticles3D # poeira continua ja existente em _ready
@@ -86,7 +98,6 @@ var spark_pool: Array = [] # {node, pm} faisca de moeda
 var ghost_timer := 0.0
 var ghost_i := 0
 var ghost_pool: Array = [] # {node, mat, t}
-var fov_kick := 0.0
 var slowmo_cd := 0.0
 var slowmo_t := 0.0 # tempo real segurando o slow-motion
 var flash_a := 0.0
@@ -197,7 +208,7 @@ var prog_mission_index := 0
 const PROG_UPGRADES := {
 	magnet = {label = "Ima", base = 9.0, per_level = 2.0, max_level = 5},
 	sneakers = {label = "Tenis", base = 9.0, per_level = 2.0, max_level = 5},
-	multi = {label = "Multi x2", base = 12.0, per_level = 3.0, max_level = 5},
+	multi = {label = "Distância x2", base = 12.0, per_level = 3.0, max_level = 5},
 }
 const PROG_DAILY_BASE := {distancia = 800, moedas = 80, near_miss = 15, poderes = 6, sobreviver = 75}
 const PROG_MISSIONS := [
@@ -281,18 +292,18 @@ const SCENARIOS := [
 		saturation = 1.08, contrast = 1.10, brightness = 0.98, glow_threshold = 0.55,
 	},
 	{ # 3 doce (principal): ceu rosa pastel, estrada de chocolate
-		sky_top = Color(1.0, 0.56, 0.75), sky_horizon = Color(1.0, 0.78, 0.87),
+		sky_top = Color(0.98, 0.62, 0.80), sky_horizon = Color(1.0, 0.80, 0.88),
 		fog = Color(0.99, 0.66, 0.80), fog_begin = 90.0, fog_end = 195.0,
 		sun_color = Color(1.0, 0.94, 0.82), sun_energy = 0.82,
 		ambient_color = Color(0.98, 0.72, 0.82), ambient_energy = 0.16,
-		saturation = 1.22, contrast = 1.10, brightness = 0.99, glow_threshold = 0.95,
+		saturation = 1.08, contrast = 1.04, brightness = 0.99, glow_threshold = 0.95,
 	},
 	{ # 4 fazenda: ceu azul, campos verdes, estrada roxa-azulada
-		sky_top = Color(0.25, 0.65, 0.98), sky_horizon = Color(0.75, 0.92, 1.0),
+		sky_top = Color(0.38, 0.78, 0.97), sky_horizon = Color(0.75, 0.92, 1.0),
 		fog = Color(0.7, 0.88, 1.0), fog_begin = 65.0, fog_end = 155.0,
 		sun_color = Color(1.0, 0.95, 0.82), sun_energy = 0.95,
 		ambient_color = Color(0.65, 0.8, 0.95), ambient_energy = 0.22,
-		saturation = 1.18, contrast = 1.06, brightness = 0.98, glow_threshold = 0.95,
+		saturation = 1.10, contrast = 1.03, brightness = 0.98, glow_threshold = 0.95,
 	},
 ]
 var _scenario_tween: Tween
@@ -314,8 +325,8 @@ const CAM_MENU_POS := Vector3(0, 3.9, 8.6)
 const CAM_MENU_TARGET := Vector3(0, 0.9, -10.0)
 const CAM_GAME_POS := Vector3(0, 7.4, 12.6)
 const CAM_GAME_TARGET := Vector3(0, 0.5, -12.0)
-const CAM_FOV_BASE := 56.0
-const CAM_FOV_MAX := 63.0
+const CAM_FOV_BASE := 58.0 # r19
+const CAM_FOV_MAX := 66.0 # r19
 const FACADE_X := 5.2          # frente do predio encostada na calcada
 const SLOT_LEN := 6.0
 # Hierarquia de valor (B3): rua media (road_v3, V~0.45), laterais mais
@@ -365,7 +376,7 @@ var ui_combo_sub: Label
 var ui_combo_bar: ProgressBar
 var ui_combo_tween: Tween
 var _combo_hud_key := ""
-var _speed_peak := 10.5
+var _speed_peak := SPEED_START
 var _wall_next_at := 550.0
 var _wall_need := 5
 var _run_blocks := 0
@@ -384,6 +395,57 @@ var shield_bubble: MeshInstance3D
 var _cam_blend := 0.0          # 0 = menu, 1 = corrida
 var _coin_mesh: ArrayMesh      # moeda fundida, compartilhada (1 draw)
 var _poster_i := 0
+# ---- r19 integrador: pool/config/pausa/tutorial/tier2 ----
+var _applied_world := -1
+var _item_pool := {} # visual/kind -> Array[Node3D] fora da arvore, cap 3
+var _prewarm: Array = []
+var _to_remove: Array = []
+var _coin_dot_pool: Array = []
+var _banner_tween: Tween
+var _prog_mission_cache_idx := -999999
+var _prog_mission_cache := {}
+var _prog_check_t := 0.0
+var _combo_hud_mult := -1
+var _combo_hud_streak := -1
+var _combo_hud_low := false
+var _last_combo_bar := -1.0
+var vibrate_on := true
+var best_score := 0
+var tutorial_done_saved := false
+var _tutorial_active := false
+var _tutorial_replay := false
+var ui_sound_btns: Array = []
+var ui_vibrate_btn: Button
+var ui_world_btns := {}
+var ui_world_colors := {}
+var ui_stats_label: Label
+var ui_hint_label: Label
+var ui_skip_tutorial_btn: Button
+var ui_block_sub: Label
+var _block_sub_key := ""
+var ui_record_near_pill: PanelContainer
+var ui_record_near_label: Label
+var _record_near_key := -1
+var resume_countdown := 0.0
+var ui_countdown_label: Label
+var _run_walls := 0
+var _run_best_combo := 1
+var _run_near_miss := 0
+var last_hit_kind := ""
+var last_hit_visual := ""
+var _record_line: Node3D
+var _safe_top := 0.0
+var _safe_bottom := 0.0
+var _safe_left := 0.0
+var _safe_right := 0.0
+var ui_top_margin: MarginContainer
+var ui_sheet_style: StyleBoxFlat
+var ui_char_margin: MarginContainer
+var ui_gameover_center: CenterContainer
+var ui_pause_center: CenterContainer
+var ui_best_score_label: Label
+var ui_death_cause_label: Label
+var ui_run_summary_label: Label
 
 # ---------- 1) camera + ambiente (B2/B3/B5) ----------
 # Chamar no fim de _build_environment, depois de montar e/sky_mat/sun e
@@ -391,12 +453,13 @@ var _poster_i := 0
 const GRAVITY_UP_MULT := 0.85 ## C1: era 0.72 embutido no _process
 const GRAVITY_DOWN_MULT := 2.05 ## C1: era 1.45; ajustado p/ fechar 0,665 s
 const SLIDE_TIME := 0.55 ## C2: era 0.7 embutido no _slide
-const LANE_ROLL_MAX := 0.42 ## C3: era clamp 0.3 embutido no _animate_player
-const LANE_YAW_MAX := 0.45 ## C3: era clamp 0.4
+const LANE_ROLL_MAX := 0.36 # r19 ## C3: era clamp 0.3 embutido no _animate_player
+const LANE_YAW_MAX := 0.38 # r19 ## C3: era clamp 0.4
 const CAM_FOLLOW_X := 0.40 ## C3: era 0.5 embutido no _process
-const RUN_RATE_BASE := 10.52 # r18: 3,35 passos/s ## C4: rad/s a speed=15 (= 3,57 passos/s)
-const RUN_RATE_PER_SPEED := 0.346 ## C4: crescimento por un/s acima de 15
-const RUN_RATE_MAX := 14.29 # r18: 4,55 passos/s ## C4: teto rad/s (= 4,60 passos/s; era 17,08)
+const RUN_RATE_BASE := 6.2 # r19: taxa = BASE + speed*PER (rad/s)
+const RUN_RATE_PER_SPEED := 0.48 # r19: 14 m/s=4,14 passos/s; 24 m/s=5,64
+const RUN_RATE_MIN := 13.0
+const RUN_RATE_MAX := 17.8
 const LAND_SQUASH := 0.13 ## C5: era 0.2 no rig + 0.16 no player (duplo!)
 const AIR_STRETCH_MAX := 0.06 ## C5: era 0.09
 const SECONDARY_AMP := 0.70 ## C7: amplitude do secundário −30%
@@ -446,6 +509,7 @@ func _ready() -> void:
 	_load_best()
 	_build_environment()
 	_build_track()
+	_applied_world = world_idx # slots ja nasceram neste mundo
 	_build_player()
 	_build_ui()
 	_apply_character()
@@ -457,7 +521,7 @@ func _ready() -> void:
 	music_player = AudioStreamPlayer.new()
 	var music: AudioStreamWAV = load("res://assets/sfx/music_loop_v2.wav")
 	music.loop_mode = AudioStreamWAV.LOOP_FORWARD
-	music.loop_end = music.data.size() / 2
+	music.loop_end = music.data.size() / (4 if music.stereo else 2) # r19 frames reais
 	music_player.stream = music
 	music_player.volume_db = -16.0
 	# Mix: efeitos novos mais baixos que os principais
@@ -467,6 +531,8 @@ func _ready() -> void:
 	for sname in ["ui_click", "coin_combo"]:
 		if sfx.has(sname):
 			(sfx[sname] as AudioStreamPlayer).volume_db = -5.0
+	if sfx.has("coin"):
+		(sfx["coin"] as AudioStreamPlayer).volume_db = -3.0 # r19 mix
 	add_child(music_player)
 	_build_fx()
 	dust_ref = GPUParticles3D.new()
@@ -512,6 +578,14 @@ func _ready() -> void:
 	_build_shield_bubble()
 	_build_farm_background()
 	_build_magnet_rings()
+	# r19: mundo/som salvos valem desde a abertura (sem reconstruir slots)
+	_apply_scenario(world_idx)
+	_set_muted(muted, false)
+	_refresh_config_buttons()
+	_refresh_world_buttons()
+	_prewarm = PREWARM_VISUALS.duplicate()
+	_apply_safe_area()
+	get_tree().root.size_changed.connect(_apply_safe_area)
 
 # ---------- utilidades ----------
 func _mat(color: Color, emission := 0.0, outline := 0.024, rim := 0.06) -> StandardMaterial3D:
@@ -638,6 +712,14 @@ func _load_best() -> void:
 		prog_total_coins = _prog_int(cfg.get_value("estatisticas", "moedas_totais", 0), 0, 0, 100000000)
 		prog_total_near_miss = _prog_int(cfg.get_value("estatisticas", "near_miss_total", 0), 0, 0, 100000000)
 		prog_total_powers = _prog_int(cfg.get_value("estatisticas", "poderes_total", 0), 0, 0, 100000000)
+		# r19 chaves novas (ausentes no save antigo = padrao, sem quebrar)
+		world_idx = clampi(_prog_int(cfg.get_value("meta", "mundo", 3), 3, 0, 4), 0, 4)
+		scenario = world_idx
+		muted = _prog_bool(cfg.get_value("meta", "mudo", false), false)
+		vibrate_on = _prog_bool(cfg.get_value("meta", "vibracao", true), true)
+		best_score = _prog_int(cfg.get_value("recordes", "pontos", 0), 0, 0, 100000000)
+		tutorial_done_saved = _prog_bool(cfg.get_value("tutorial", "feito", false), false) \
+			or prog_total_runs > 0 # quem ja joga nunca ve o tutorial
 	_prog_ensure_daily()
 	_prog_check_completions()
 
@@ -664,6 +746,11 @@ func _save() -> void:
 	cfg.set_value("estatisticas", "moedas_totais", prog_total_coins)
 	cfg.set_value("estatisticas", "near_miss_total", prog_total_near_miss)
 	cfg.set_value("estatisticas", "poderes_total", prog_total_powers)
+	cfg.set_value("meta", "mundo", world_idx)
+	cfg.set_value("meta", "mudo", muted)
+	cfg.set_value("meta", "vibracao", vibrate_on)
+	cfg.set_value("recordes", "pontos", best_score)
+	cfg.set_value("tutorial", "feito", tutorial_done_saved)
 	# Save atomico: grava .tmp, guarda .bak do anterior e renomeia.
 	var tmp_path := PROG_SAVE_PATH + ".tmp"
 	if cfg.save(tmp_path) != OK:
@@ -685,12 +772,12 @@ func _save() -> void:
 func _build_environment() -> void:
 	# --- Sol quente, sombras macias e legiveis ---
 	var sun := DirectionalLight3D.new()
-	sun.rotation_degrees = Vector3(-50, -36, 0)
+	sun.rotation_degrees = Vector3(-62, -18, 0) # r19 sombra curta
 	sun.light_energy = 1.22
 	sun.light_color = Color(1.0, 0.93, 0.80)
 	sun.light_specular = 0.55
 	sun.shadow_enabled = true
-	sun.shadow_opacity = 0.85
+	sun.shadow_opacity = 0.45 # r19 sombra macia
 	sun.shadow_blur = 1.0 # r18 perf
 	sun.shadow_bias = 0.06
 	sun.shadow_normal_bias = 0.9
@@ -770,7 +857,7 @@ func _build_environment() -> void:
 	cam.far = 220.0 # r18 perf
 	_build_background()
 	var petals := GPUParticles3D.new()
-	petals.amount = 28
+	petals.amount = 16 # r19
 	petals.lifetime = 6.0
 	petals.position = Vector3(0, 9, -25)
 	var pm := ParticleProcessMaterial.new()
@@ -799,12 +886,12 @@ func _build_track() -> void:
 	# menta/rosa. Borda rosa, tracejado creme e bandas vem da geometria dos
 	# slots (_make_slot), rolando com o mundo.
 	road_ref = _box(self, Vector3(8.6, 0.2, 190), Vector3(0, -0.1, -72), Color.WHITE)
-	road_ref.material_override = _mat(Color(0.357, 0.227, 0.18), 0.0, 0.0, 0.0)
+	road_ref.material_override = _mat(Color(0.30, 0.19, 0.15), 0.0, 0.0, 0.0) # r19 chocolate
 	road_ref.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	for side in [-1, 1]:
 		var walk := _box(self, Vector3(9.0, 0.16, 190),
 			Vector3(side * 8.8, -0.12, -72), Color.WHITE)
-		walk.material_override = _mat(Color(0.42, 0.88, 0.66), 0.0, 0.0, 0.0)
+		walk.material_override = _mat(Color(0.72, 0.96, 0.82), 0.0, 0.0, 0.0) # r19 pastel
 		walk.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		walk_refs.append(walk)
 	base_ref = _box(self, Vector3(160, 0.1, 220), Vector3(0, -0.22, -72),
@@ -846,27 +933,29 @@ func _make_candy_props(index: int, z: float) -> Node3D:
 		var c: Color = cols[(index + (2 if side > 0 else 0)) % cols.size()]
 		var kind := (index + (1 if side > 0 else 0)) % 3
 		if kind == 0:
-			var hx: float = side * 10.2
+			var hx: float = side * 11.0 # r19 respiro
 			_mb(det, Vector3(hx, 1.35, 0), Vector3(3.4, 2.7, 3.2), Color(1.0, 0.93, 0.86))
 			_mcyl(det, Vector3(hx, 3.45, 0), 0.15, 2.65, 1.6, c)
 			_mb(det, Vector3(hx - side * 1.74, 0.85, 0), Vector3(0.1, 1.7, 0.95), c.darkened(0.18))
 			_mb(lit, Vector3(hx - side * 1.74, 2.0, 0.85), Vector3(0.1, 0.8, 0.8), Color(1.0, 0.92, 0.6))
 			_mb(lit, Vector3(hx - side * 1.74, 2.0, -0.85), Vector3(0.1, 0.8, 0.8), Color(1.0, 0.92, 0.6))
 		elif kind == 1:
-			var px: float = side * 5.6
+			var px: float = side * 6.4 # r19 respiro
 			_mcyl(det, Vector3(px, 1.5, 0), 0.09, 0.09, 3.0, Color.WHITE)
 			var disc := MeshInstance3D.new()
 			var quad := QuadMesh.new()
-			quad.size = Vector2(1.95, 1.95)
+			quad.size = Vector2(1.55, 1.55) # r19
 			disc.mesh = quad
 			disc.material_override = _pinwheel_mat((index + (2 if side > 0 else 0)) % 5)
-			disc.position = Vector3(px, 3.55, 0.12)
+			disc.position = Vector3(px, 3.1, 0.12) # r19
+			disc.visibility_range_end = 85.0 # r19 perf
+			disc.visibility_range_end_margin = 8.0
 			disc.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			root.add_child(disc)
 		else:
-			_msph(det, Vector3(side * 6.1, 0.62, 0), 0.78, c.lightened(0.12), Vector3(1.15, 0.78, 1.15))
-			_msph(det, Vector3(side * 5.4, 0.95, 0.5), 0.5, c.lightened(0.3), Vector3(1.1, 0.75, 1.1))
-			_msph(lit, Vector3(side * 6.1, 1.28, 0), 0.2, Color(1.0, 0.45, 0.6))
+			_msph(det, Vector3(side * 6.7, 0.62, 0), 0.78, c.lightened(0.12), Vector3(1.15, 0.78, 1.15))
+			_msph(det, Vector3(side * 6.0, 0.95, 0.5), 0.5, c.lightened(0.3), Vector3(1.1, 0.75, 1.1))
+			_msph(lit, Vector3(side * 6.7, 1.28, 0), 0.2, Color(1.0, 0.45, 0.6))
 	_merged(root, det, false, 85.0, true) # r18 perf
 	_merged(root, lit, true, 85.0, false)
 	return root
@@ -1306,8 +1395,8 @@ func _build_player() -> void:
 	# Corpo bloquinho 1,00 x 1,18 x 0,86 (proporcao 1,18), centro a 0,75.
 	# Rosto em -Z; o rig gira PI (ver _animate_player) p/ o rosto ficar
 	# PARA A CAMERA no gameplay e no menu, como no print do Reinan.
-	var torso := _rbox(body, Vector3(0.94, 1.14, 0.84), 0.26,
-		Vector3(0, 0.59, 0), c0.color, true)
+	var torso := _rbox(body, Vector3(1.18, 1.12, 0.92), 0.15, # r19 boneco-cubo
+		Vector3(0, 0.58, 0), c0.color, true)
 	body_parts["torso"] = torso
 	_ch_reg("main_parts", torso, true)
 	# Sem mancha/barriga: corpo liso, rosto e o destaque (juiz)
@@ -1315,19 +1404,19 @@ func _build_player() -> void:
 	# Pivo proprio no plano do rosto (rodada 12): tilt p/ a camera e
 	# contra-squash no deslize sem deitar o corpo todo. Em repouso as
 	# posicoes sao as mesmas de antes (filhos = originais - pivo).
-	var face := _pivot(body, Vector3(0, 0.64, -0.44))
+	var face := _pivot(body, Vector3(0, 0.64, -0.47)) # r19 acompanha o tronco-cubo
 	body_parts["face"] = face
 	for side in [-1, 1]:
-		var eye := _pivot(face, Vector3(side * 0.20, 0.14, 0.0))
+		var eye := _pivot(face, Vector3(side * 0.26, 0.10, 0.0)) # r19
 		body_parts["eye%d" % side] = eye
-		_ch_sphere(eye, 0.155, Vector3.ZERO, Color.WHITE, Vector3(0.95, 1.05, 0.35), 2)
-		_ch_sphere(eye, 0.095, Vector3(0, -0.01, -0.035), Color(0.14, 0.13, 0.22),
-			Vector3(0.95, 1.05, 0.35), 2)
-		_ch_sphere(eye, 0.032, Vector3(-0.03, 0.04, -0.065), Color.WHITE,
+		_ch_sphere(eye, 0.115, Vector3.ZERO, Color.WHITE, Vector3(0.95, 1.0, 0.35), 2) # r19 olho-anel
+		_ch_sphere(eye, 0.082, Vector3(0, -0.005, -0.035), Color(0.14, 0.13, 0.22),
+			Vector3(0.95, 1.0, 0.35), 2)
+		_ch_sphere(eye, 0.024, Vector3(-0.025, 0.035, -0.06), Color.WHITE,
 			Vector3.ONE, 2)
 		# Olho fechado feliz do deslize: arco ∩ de esferinhas (rodada 12).
 		# Nasce invisivel; o _animate_player cruza a escala com o olho normal.
-		var happy := _pivot(face, Vector3(side * 0.20, 0.14, 0.0))
+		var happy := _pivot(face, Vector3(side * 0.26, 0.10, 0.0)) # r19
 		body_parts["happy%d" % side] = happy
 		happy.visible = false
 		happy.scale = Vector3.ONE * 0.001
@@ -1337,15 +1426,16 @@ func _build_player() -> void:
 				Vector3(sin(ha) * 0.115, cos(ha) * 0.092 - 0.032, -0.075),
 				Color(c0.accent).darkened(0.22), Vector3(1.0, 1.0, 0.55), 2))
 		var cheek := _ch_reg("cheek_parts", _ch_sphere(face, 0.09,
-			Vector3(side * 0.34, -0.08, 0.02), c0.cheek, Vector3(1.15, 0.65, 0.3), 2))
+			Vector3(side * 0.40, -0.16, 0.02), c0.cheek, Vector3(1.25, 0.6, 0.3), 2)) # r19
 		body_parts["cheek%d" % side] = cheek
 	# Boquinha em arco (a de sempre), agora sob pivo p/ achatar no deslize.
-	var mouth_dots := _pivot(face, Vector3(0, -0.12, -0.03))
+	var mouth_dots := _pivot(face, Vector3(0, -0.16, -0.03)) # r19
 	body_parts["mouth_dots"] = mouth_dots
 	for i in range(5):
 		var a := lerpf(-0.75, 0.75, float(i) / 4.0)
-		_ch_sphere(mouth_dots, 0.028, Vector3(sin(a) * 0.13, -cos(a) * 0.07 + 0.07, 0.0),
-			Color(0.35, 0.18, 0.24), Vector3.ONE, 2)
+		_ch_reg("mouth_parts", _ch_sphere(mouth_dots, 0.034,
+			Vector3(sin(a) * 0.16, -cos(a) * 0.085 + 0.085, 0.0),
+			Color(0.35, 0.18, 0.24), Vector3.ONE, 2)) # r19 arco largo + repinta
 	# Boquinha aberta do deslize (rodada 12): elipse + linguinha, nasce oculta.
 	var mouth_open := _pivot(face, Vector3(0, -0.085, -0.045)) # alta o bastante p/ os pes nao cobrirem
 	body_parts["mouth_open"] = mouth_open
@@ -1357,20 +1447,19 @@ func _build_player() -> void:
 		Color(1.0, 0.45, 0.58), Vector3(1.1, 0.55, 0.3), 2)
 	# Bracinhos curtos nas laterais
 	for side in [-1, 1]:
-		var arm := _pivot(body, Vector3(side * 0.50, 0.62, 0))
+		var arm := _pivot(body, Vector3(side * 0.56, 0.60, 0)) # r19 braco some na corrida
 		body_parts["arm%d" % side] = arm
-		_ch_reg("main_dark", _ch_capsule(arm, 0.115, 0.44, Vector3(0, -0.17, 0),
+		_ch_reg("main_dark", _ch_capsule(arm, 0.075, 0.30, Vector3(0, -0.10, 0),
 			Color(c0.color).darkened(0.18), 1, true), true)
 	# Pezinhos
 	for side in [-1, 1]:
-		var foot := _pivot(rig, Vector3(side * 0.23, 0.1, 0))
+		var foot := _pivot(rig, Vector3(side * 0.27, 0.07, 0)) # r19 pe-toquinho sem sola
 		body_parts["foot%d" % side] = foot
-		_rbox(foot, Vector3(0.32, 0.2, 0.56), 0.09,
-			Vector3(0, -0.01, -0.08), Color(0.13, 0.12, 0.2), true)
-		_rbox(foot, Vector3(0.32, 0.07, 0.56), 0.03,
-			Vector3(0, -0.1, -0.08), Color.WHITE)
+		_rbox(foot, Vector3(0.30, 0.15, 0.38), 0.06,
+			Vector3(0, -0.01, -0.04), Color(0.13, 0.12, 0.2), true)
 	# Acessorios de topo: um grupo por personagem, so o equipado aparece
-	var acc := _pivot(body, Vector3(0, 1.16, 0))
+	var acc := _pivot(body, Vector3(0, 1.14, 0)) # r19
+	acc.scale = Vector3.ONE * 0.88 # r19 acessorio proporcional ao cubo
 	body_parts["acc"] = acc
 	body_parts["acc_groups"] = []
 	for i in range(CHARACTERS.size()):
@@ -1448,10 +1537,10 @@ func _build_accessory(grp: Node3D, c: Dictionary) -> void:
 			# cordas, altura intermediaria (topo 0.011, entre frente 0.02
 			# e lateral 0.002) p/ nao dar z-fight. Cores reusadas: corda
 			# da frente = accent, de tras = darkened(0.18), como as tiras.
-			_rbox(grp, Vector3(0.54, 0.2, 0.18), 0.07, Vector3(0, -0.08, -0.37), accent, true)
-			_rbox(grp, Vector3(0.54, 0.2, 0.18), 0.07, Vector3(0, -0.08, 0.37), accent.darkened(0.18), true)
+			_rbox(grp, Vector3(0.54, 0.13, 0.18), 0.07, Vector3(0, -0.08, -0.37), accent, true) # r19 faixa fina
+			_rbox(grp, Vector3(0.54, 0.13, 0.18), 0.07, Vector3(0, -0.08, 0.37), accent.darkened(0.18), true) # r19
 			for side in [-1, 1]:
-				_rbox(grp, Vector3(0.18, 0.18, 0.38), 0.07,
+				_rbox(grp, Vector3(0.18, 0.13, 0.38), 0.07,
 					Vector3(side * 0.45, -0.088, 0), accent.darkened(0.10), true)
 			for sx in [-1, 1]:
 				for sz in [-1, 1]:
@@ -1459,7 +1548,7 @@ func _build_accessory(grp: Node3D, c: Dictionary) -> void:
 					for i in range(3):
 						var a := (float(i) + 0.5) / 3.0 * PI * 0.5
 						var dir := Vector2(sx * cos(a), sz * sin(a))
-						var seg := _rbox(grp, Vector3(0.16, 0.19, 0.18), 0.07,
+						var seg := _rbox(grp, Vector3(0.16, 0.13, 0.18), 0.07,
 							Vector3(sx * 0.25 + dir.x * 0.2, -0.084,
 								sz * 0.17 + dir.y * 0.2), corner_c)
 						seg.rotation.y = atan2(dir.x, dir.y)
@@ -1566,8 +1655,8 @@ func _apply_character() -> void:
 	var dark_body := Color(c.color).get_luminance() < 0.40
 	var arc_c := Color(c.accent).lightened(0.55) if dark_body \
 		else Color(c.accent).darkened(0.22)
-	var mouth_c := Color(c.accent).lightened(0.30) if dark_body \
-		else Color(c.accent).darkened(0.45)
+	var mouth_c := Color(0.95, 0.96, 1.0) if dark_body \
+		else Color(0.35, 0.18, 0.24) # r19 boca legivel nos dois tons
 	var group_colors := {
 		"main_parts": c.color,
 		"main_dark": Color(c.color).darkened(0.18),
@@ -1638,6 +1727,41 @@ func _build_ui() -> void:
 	_ui_paint_button(pause_btn, Color(1, 1, 1, 0.96), Color(0.18, 0.16, 0.42), 36)
 	pause_btn.visible = false
 	pause_btn.pressed.connect(_on_pause_pressed)
+	# r19 N1: pilula discreta do recorde perto
+	ui_record_near_pill = _ui_pill(ui_hud_root, Color(0.18, 0.16, 0.42, 0.8), 12, 5)
+	ui_record_near_pill.anchor_left = 0.5
+	ui_record_near_pill.anchor_right = 0.5
+	ui_record_near_pill.anchor_top = 1.0
+	ui_record_near_pill.anchor_bottom = 1.0
+	ui_record_near_pill.offset_left = -130
+	ui_record_near_pill.offset_right = 130
+	ui_record_near_pill.offset_top = -150
+	ui_record_near_pill.offset_bottom = -104
+	ui_record_near_pill.visible = false
+	ui_record_near_label = _label(ui_record_near_pill, "", 24, Color(1.0, 0.92, 0.6))
+	ui_record_near_label.add_theme_constant_override("outline_size", 0)
+	# r19 C1: pular tutorial
+	ui_skip_tutorial_btn = _ui_button(ui_hud_root, "Pular tutorial", 26,
+		Color(0.88, 0.86, 0.98, 0.92), Vector2(210, 56), Color(0.2, 0.18, 0.45))
+	ui_skip_tutorial_btn.anchor_top = 1.0
+	ui_skip_tutorial_btn.anchor_bottom = 1.0
+	ui_skip_tutorial_btn.offset_left = 18
+	ui_skip_tutorial_btn.offset_right = 228
+	ui_skip_tutorial_btn.offset_top = -150
+	ui_skip_tutorial_btn.offset_bottom = -94
+	ui_skip_tutorial_btn.visible = false
+	ui_skip_tutorial_btn.pressed.connect(_skip_tutorial)
+	# r19 C3: contagem ao retomar
+	ui_countdown_label = _label(ui_hud_root, "", 110, Color(1.0, 0.92, 0.6))
+	ui_countdown_label.anchor_left = 0.5
+	ui_countdown_label.anchor_right = 0.5
+	ui_countdown_label.anchor_top = 0.5
+	ui_countdown_label.anchor_bottom = 0.5
+	ui_countdown_label.offset_left = -80
+	ui_countdown_label.offset_right = 80
+	ui_countdown_label.offset_top = -80
+	ui_countdown_label.offset_bottom = 40
+	ui_countdown_label.visible = false
 	layer.add_child(pause_btn)
 	_build_gameover(layer)
 	_build_pause_overlay(layer)
@@ -1655,6 +1779,12 @@ func _update_menu_info() -> void:
 		ui_best_label.text = "Recorde: %s m" % _ui_num(best)
 	if ui_bank_label:
 		ui_bank_label.text = _ui_num(bank)
+	if ui_best_score_label:
+		ui_best_score_label.text = "Recorde de pontos: %s" % _ui_num(best_score) if best_score > 0 else ""
+	if ui_stats_label:
+		ui_stats_label.text = "Partidas: %d · Distância total: %s m\nMoedas: %s · Quase-erros: %d · Poderes: %d" % [
+			prog_total_runs, _ui_num(int(prog_total_distance)),
+			_ui_num(prog_total_coins), prog_total_near_miss, prog_total_powers]
 	var unlocked_count := 0
 	for u in unlocked:
 		if u:
@@ -1690,6 +1820,12 @@ func _update_hud() -> void:
 	hud.text = _ui_num(int(score))
 	if ui_block_label:
 		ui_block_label.text = str(blocks)
+	if ui_block_sub:
+		var wtxt := _wall_hud_text() if alive else ""
+		if wtxt != _block_sub_key:
+			_block_sub_key = wtxt
+			ui_block_sub.text = wtxt
+			ui_block_sub.visible = wtxt != ""
 	if coins > ui_last_coins and started and ui_coin_pill:
 		if ui_coin_tween and ui_coin_tween.is_valid():
 			ui_coin_tween.kill()
@@ -1702,10 +1838,7 @@ func _update_hud() -> void:
 	_ui_update_chip("shield", 1.0 if shield else 0.0, 1.0, "Escudo PRONTO")
 	_ui_update_chip("sneakers", sneakers_t, _prog_power_duration("sneakers"))
 	_ui_update_chip("multi", multi_t, _prog_power_duration("multi"))
-	if ui_hint_pill:
-		ui_hint_pill.visible = started and alive and distance < 30.0
-		if ui_hint_pill.visible:
-			ui_hint_pill.modulate = Color(1, 1, 1, clampf(1.0 - (distance - 14.0) / 16.0, 0.0, 1.0))
+	_update_tutorial_hint() # r19 C1 prompts / frase generica
 	if started and alive and not ui_record_shown and ui_best_before_run > 0 and int(distance) > ui_best_before_run:
 		ui_record_shown = true
 		ui_record_pill.visible = true
@@ -1721,7 +1854,7 @@ func _update_hud() -> void:
 		ui_record_tween.tween_callback(func() -> void: ui_record_pill.visible = false)
 	hud.visible = started
 	if ui_hud_root:
-		ui_hud_root.visible = started
+		ui_hud_root.visible = started and alive # r19
 	_combo_refresh_hud()
 
 # ---------- combo com decaimento (rodada 12) ----------
@@ -1749,10 +1882,14 @@ func _combo_add_streak(n := 1) -> void:
 	var old_mult := combo_mult
 	combo_streak = mini(combo_streak + n, 30)
 	combo_mult = _combo_mult_for(combo_streak)
+	_run_best_combo = maxi(_run_best_combo, combo_mult)
 	if combo_mult > old_mult:
 		combo_t = _combo_window() # subir de nivel renova a janela cheia
 		_play_sfx("coin_combo")
-		_combo_pulse(1.18)
+		_combo_pulse(1.12) # r19
+		if alive and COMBO_NAMES.has(combo_mult): # r19 N2 nome do combo
+			_show_banner("COMBO x%d · %s" % [combo_mult, COMBO_NAMES[combo_mult]],
+				Color(0.85, 0.55, 1.0), 1)
 	elif combo_t <= 0.0:
 		combo_t = _combo_window() # primeira fileira liga o relogio
 
@@ -1793,20 +1930,25 @@ func _combo_refresh_hud() -> void:
 	var show := combo_streak > 0
 	ui_combo_pill.visible = show
 	if not show:
-		_combo_hud_key = ""
+		_combo_hud_mult = -1
 		return
 	var low := combo_t <= COMBO_LOW_T
-	var key := "%d|%d|%d" % [combo_mult, combo_streak, 1 if low else 0]
-	if key != _combo_hud_key:
-		_combo_hud_key = key
+	if combo_mult != _combo_hud_mult or combo_streak != _combo_hud_streak \
+			or low != _combo_hud_low: # r19 sem formatar chave por frame
+		_combo_hud_mult = combo_mult
+		_combo_hud_streak = combo_streak
+		_combo_hud_low = low
 		ui_combo_label.text = "COMBO x%d" % combo_mult
 		ui_combo_sub.text = "MAX!" if combo_mult >= 4 else "%d/6 p/ x%d" % [combo_streak % 6, combo_mult + 1]
 		var fill: Color = Color(0.98, 0.55, 0.20) if low else [Color(0.62, 0.45, 0.98), Color(0.72, 0.50, 1.0), Color(0.85, 0.50, 0.98), Color(0.98, 0.62, 0.85)][combo_mult - 1]
 		ui_combo_bar.add_theme_stylebox_override("fill", _ui_style(fill, 8))
-	ui_combo_bar.value = clampf(combo_t / _combo_window(), 0.0, 1.0)
+	var bar_v := clampf(combo_t / _combo_window(), 0.0, 1.0)
+	if absf(bar_v - _last_combo_bar) > 0.005: # r19 UI por mudanca
+		_last_combo_bar = bar_v
+		ui_combo_bar.value = bar_v
 	if low and not (ui_combo_tween and ui_combo_tween.is_valid()):
 		ui_combo_pill.pivot_offset = ui_combo_pill.size * 0.5
-		var s := 1.0 + sin(anim_t * 10.0) * 0.035
+		var s := 1.0 + sin(anim_t * 8.0) * 0.025 # r19 aviso calmo
 		ui_combo_pill.scale = Vector2.ONE * s
 	elif not low and not (ui_combo_tween and ui_combo_tween.is_valid()):
 		ui_combo_pill.scale = Vector2.ONE
@@ -1840,12 +1982,14 @@ func _start_run() -> void:
 	anim_slide_blend = 0.0
 	anim_air_blend = 0.0
 	for item in items:
-		item.node.queue_free()
+		_despawn_item(item) # r19 pool
 	items.clear()
+	if _record_line:
+		_record_line.visible = false
 	lane = 1
 	velocity_y = 0.0
 	sliding = 0.0
-	speed = 10.5
+	speed = SPEED_START
 	distance = 0.0
 	coins = 0
 	score = 0.0
@@ -1862,11 +2006,34 @@ func _start_run() -> void:
 	blocks = 0
 	_speedup_i = 0
 	_marco_next = 4550.0
-	_speed_peak = 10.5
+	_speed_peak = SPEED_START
 	_wall_next_at = 550.0
 	_wall_need = 5
 	_run_blocks = 0
 	_run_bonus = 0
+	_run_walls = 0
+	_run_best_combo = 1
+	_run_near_miss = 0
+	last_hit_kind = ""
+	last_hit_visual = ""
+	ui_last_coins = 0 # r19 P2-16
+	shake = 0.0
+	cam_dip = 0.0
+	resume_countdown = 0.0
+	if ui_countdown_label:
+		ui_countdown_label.visible = false
+	if _banner_tween and _banner_tween.is_valid():
+		_banner_tween.kill()
+	if ui_banner:
+		ui_banner.visible = false
+	_block_sub_key = ""
+	_record_near_key = -1
+	_tutorial_active = (not tutorial_done_saved) or _tutorial_replay # r19 C1
+	_tutorial_replay = false
+	if ui_skip_tutorial_btn:
+		ui_skip_tutorial_btn.visible = _tutorial_active
+	if cam:
+		cam.fov = CAM_FOV_BASE # r19 snap: FOV nunca estreita na largada
 	ui_last_prog_summary = ""
 	ui_last_falta_txt = ""
 	_banner_queue.clear()
@@ -1874,17 +2041,20 @@ func _start_run() -> void:
 	_rows_since_blocks = 0
 	if sun_disc: sun_disc.visible = true
 	if sun_halo: sun_halo.visible = true
+	music_player.stream_paused = false
 	if not music_player.playing:
 		music_player.play()
 	started = true
-	spawn_timer = 1.7 # primeiro obstaculo so depois de respirar
+	spawn_timer = 0.8 # r19 acao cedo (1a fileira ~5,9 s)
 	player.position = Vector3.ZERO
 	player.rotation = Vector3.ZERO
-	player.scale = Vector3.ONE * 1.02 # ~19% da largura (juiz)
+	player.scale = Vector3.ONE * 1.12 # r19 boneco-cubo ~0,60 da faixa
 	menu.visible = false
 	if char_screen: char_screen.visible = false
 	gameover.visible = false
 	paused = false
+	if ui_pause_overlay:
+		ui_pause_overlay.visible = false
 	pause_btn.visible = true
 	pause_btn.text = "II"
 	anim_lane_b = 0.0
@@ -1910,7 +2080,7 @@ func _hit() -> void:
 		shake = 0.35
 		_combo_reset()
 		_play_sfx("shield_break")
-		Input.vibrate_handheld(80)
+		_haptic(80)
 		_fx_fire(burst_pool, burst_i, player.position + Vector3(0, 1, 0), FX_POWER_COLORS["shield"]); burst_i += 1
 		_fx_flash(FX_POWER_COLORS["shield"], 0.16)
 		return
@@ -1922,16 +2092,37 @@ func _hit() -> void:
 		shake = 0.45
 		_combo_reset()
 		_play_sfx("stumble")
-		speed = maxf(speed - 3.5, 9.5)
+		speed = maxf(speed - 2.5, 12.0) # r19 tropeco
 		sfx.crash.play()
-		Input.vibrate_handheld(120)
+		_haptic(120)
 		_fx_hitstop()
 		_fx_flash(Color(0.95, 0.25, 0.3), 0.18)
 		return
 	_die()
 
+func _hit_item(item: Dictionary) -> void:
+	# r19 P0-1: marca resolvido e o loop CONTINUA (sem freeze do return);
+	# obstaculo que acertou nao premia combo depois.
+	last_hit_kind = str(item.kind)
+	last_hit_visual = str(item.get("visual", ""))
+	item.passed = true
+	_hit()
+
 func _die() -> void:
 	_fx_time_reset()
+	_banner_queue.clear() # r19 P2-12
+	if _banner_tween and _banner_tween.is_valid():
+		_banner_tween.kill()
+	_banner_busy = false
+	if ui_banner:
+		ui_banner.visible = false
+	if ui_hud_root:
+		ui_hud_root.visible = false # r19 P2-16 HUD nao congela na morte
+	if ui_skip_tutorial_btn:
+		ui_skip_tutorial_btn.visible = false
+	_tutorial_active = false # morreu no tutorial: flag NAO marca feito (C1)
+	if _record_line:
+		_record_line.visible = false
 	input_buffer = ""
 	buffer_t = 0.0
 	anim_die_t = 0.0
@@ -1939,7 +2130,7 @@ func _die() -> void:
 	shake = 0.8
 	_fx_flash(Color(0.95, 0.25, 0.3), 0.22)
 	sfx.crash.play()
-	Input.vibrate_handheld(250)
+	_haptic(120) # r19 teto 120 ms
 	var prog_summary := _prog_on_die()
 	var falta_txt := ""
 	if int(distance) >= best and best > 0:
@@ -1950,7 +2141,12 @@ func _die() -> void:
 	ui_last_falta_txt = falta_txt
 	gameover_label.text = "%s correu %s m%s\nMoedas: %d    Recorde: %s m\n%s" % [
 		CHARACTERS[character].name, _ui_num(int(distance)), falta_txt, coins, _ui_num(best), prog_summary]
-	_play_sfx("gameover_jingle")
+	if ui_best_before_run > 0 and int(distance) > ui_best_before_run:
+		_play_sfx("record_fanfare") # r19 som orfao ligado
+		_haptic(90)
+	else:
+		_play_sfx("gameover_jingle")
+	_fill_death_feedback() # r19 ideias 5+15
 	gameover.visible = true
 	pause_btn.visible = false
 
@@ -1974,23 +2170,48 @@ func _spawn_row() -> void:
 			node = _make_wall(_wall_need)
 			_wall_need = mini(_wall_need + 2, 13)
 			_wall_next_at = distance + rng.randf_range(280.0, 360.0)
+			node.position = Vector3(LANES[l], 0, -72)
+			add_child(node)
+			items.append({node = node, kind = "wall", lane = l, passed = false, visual = "parede"})
 		else:
-			node = _make_obstacle(visual)
-			_obstacle_face(node, visual)
-			_bake_merged(node)
-		node.position = Vector3(LANES[l], 0, -72)
-		add_child(node)
-		items.append({node = node, kind = _collision_kind(visual), lane = l, passed = false})
+			node = _pool_get(visual) # r19 pool (parede fora)
+			var pooled := node != null
+			if not pooled:
+				node = _make_obstacle(visual)
+				_obstacle_face(node, visual)
+				_bake_merged(node)
+			node.position = Vector3(LANES[l], 0, -72)
+			node.rotation = Vector3.ZERO
+			node.scale = Vector3.ONE
+			node.visible = true
+			add_child(node)
+			var it := {node = node, kind = _collision_kind(visual), lane = l,
+				passed = false, visual = visual}
+			if node.has_meta("blinker"):
+				var bl: Variant = node.get_meta("blinker")
+				if is_instance_valid(bl):
+					it["blinker"] = bl
+					if pooled:
+						_add_blinker(bl, rng.randf() * 0.9)
+			items.append(it)
 		if visual == "bus":
 			has_bus = true
 	var free_lane: int = row.free
 	_rows_since_blocks += 1
 	var spawned_blocks := false
-	if _rows_since_blocks >= 3 and cells[free_lane] == "":
+	# r19 garantia com teto: faltando bloquinho e parede a <280 m, fileira
+	# a cada 2 (nunca 2 seguidas, sempre na faixa livre); senao ritmo normal.
+	var block_threshold := 3
+	if blocks < _wall_need and _wall_next_at - distance < 280.0:
+		block_threshold = 2
+	if _rows_since_blocks >= block_threshold and cells[free_lane] == "":
 		_rows_since_blocks = 0
 		_spawn_block_line(free_lane)
 		spawned_blocks = true
 	_row_seq += 1
+	for rid in _nm_rows.keys(): # r19 poda: nao cresce a corrida inteira
+		if int(rid) < _row_seq - 8:
+			_nm_rows.erase(rid)
 	for item in items:
 		if not item.has("row_id"):
 			item["row_id"] = _row_seq
@@ -2022,8 +2243,8 @@ func _animate_player(delta: float) -> void:
 		# C4: 11,2 rad/s no início (3,57 passos/s), teto 14,45 (4,60 passos/s).
 		# Passos/s = taxa/PI (2 passos por ciclo de 2*PI). Amplitude cresce
 		# com a velocidade (speed_b abaixo), frequência quase não.
-		run_time += delta * minf(RUN_RATE_BASE
-			+ maxf(speed - 10.5, 0.0) * RUN_RATE_PER_SPEED, RUN_RATE_MAX)
+		run_time += delta * clampf(RUN_RATE_BASE + speed * RUN_RATE_PER_SPEED,
+			RUN_RATE_MIN, RUN_RATE_MAX) # r19 pernas proporcionais
 	var p := run_time
 	var grounded := player.position.y <= 0.04 and velocity_y <= 0.1
 	var airborne := not grounded
@@ -2075,7 +2296,7 @@ func _animate_player(delta: float) -> void:
 	var ab := anim_air_blend
 	var sb := anim_slide_blend
 	var fall_b := clampf(-velocity_y / 12.0, 0.0, 1.0)
-	var speed_b := clampf((speed - 10.5) / 10.5, 0.0, 1.0) # r18
+	var speed_b := clampf((speed - SPEED_START) / (SPEED_TOP - SPEED_START), 0.0, 1.0) # r19
 	# C3: troca de faixa — roll até 0,42 rad (24°), yaw até 0,45, ambos
 	# suavizados p/ não dar snap no swipe. lane_b alimenta o braço externo.
 	var lane_dx: float = LANES[lane] - player.position.x
@@ -2096,20 +2317,20 @@ func _animate_player(delta: float) -> void:
 	# ---- bloquinho: quique, squash, pezinhos, bracinhos, acessorio ----
 	var body := _bp("body")
 	var rig := _bp("rig")
-	var bounce := absf(sin(p)) * 0.11 * rb * (1.0 - ab) * (1.0 - sb)
+	var bounce := absf(sin(p)) * lerpf(0.10, 0.13, speed_b) * rb * (1.0 - ab) * (1.0 - sb) # r19
 	var idle_bob := sin(anim_t * 2.0) * 0.025 * (1.0 - rb)
 	body.position.y = 0.16 + bounce + idle_bob - sb * 0.20 - land_b * 0.06 \
 		+ rec_b * 0.04
 	# Squash da corrida sincronizado com o quique + pouso/deslize/ar.
 	# Deslize (rodada 12): sy 0,54, sx 1,18, sz 1,08; piso impede
 	# pouso/tropeco empilhados de apagar o rosto de novo.
-	var run_squash := cos(p * 2.0) * 0.055 * rb * (1.0 - ab) * (1.0 - sb)
+	var run_squash := cos(p * 2.0) * lerpf(0.050, 0.065, speed_b) * rb * (1.0 - ab) * (1.0 - sb) # r19
 	var stretch := clampf(absf(velocity_y) * 0.008, 0.0, 0.13) * ab \
 		+ land_recover * 0.03 + rec_b * 0.04
-	var sy := 1.0 + run_squash + stretch * 1.5 - land_b * 0.16 - sb * 0.46 \
+	var sy := 1.0 + run_squash + stretch * 1.5 - land_b * 0.10 - sb * 0.46 \
 		- st_b * 0.1 + sin(anim_t * 2.0) * 0.015 * (1.0 - rb)
 	sy = maxf(sy, 0.54 * sb)
-	var sxz := 1.0 - run_squash * 0.7 - stretch * 0.55 + land_b * 0.11 \
+	var sxz := 1.0 - run_squash * 0.7 - stretch * 0.55 + land_b * 0.07 \
 		+ st_b * 0.08
 	body.scale = Vector3(sxz + sb * 0.18, sy, sxz + sb * 0.08)
 	# Inclinacao: corrida p/ frente, deslize deita, tropeco balanca,
@@ -2129,18 +2350,18 @@ func _animate_player(delta: float) -> void:
 	for side in [-1, 1]:
 		var ph := p + (0.0 if side < 0 else PI)
 		var foot := _bp("foot%d" % side)
-		var lift := maxf(sin(ph), 0.0) * 0.17 * rb * (1.0 - ab) * (1.0 - sb) * (1.0 - st_b * 0.65)
-		foot.position = Vector3(side * (0.23 + sb * 0.10 + ab * 0.06),
-			0.1 + lift + ab * 0.10 - sb * 0.02,
-			sin(ph) * 0.2 * rb * (1.0 - ab) * (1.0 - st_b * 0.65) - sb * 0.42 - ab * 0.18 + st_b * (1.0 - ab) * (1.0 - sb) * (-0.24 if side > 0 else 0.16))
+		var lift := maxf(sin(ph), 0.0) * lerpf(0.17, 0.23, speed_b) * rb * (1.0 - ab * 0.85) * (1.0 - sb) * (1.0 - st_b * 0.65) # r19
+		foot.position = Vector3(side * (0.27 + sb * 0.10 + ab * 0.06),
+			0.07 + lift + ab * 0.10 - sb * 0.02,
+			sin(ph) * lerpf(0.20, 0.30, speed_b) * rb * (1.0 - ab * 0.85) * (1.0 - st_b * 0.65) - sb * 0.42 - ab * 0.18 + st_b * (1.0 - ab) * (1.0 - sb) * (-0.24 if side > 0 else 0.16))
 		foot.rotation.x = -cos(ph) * 0.55 * rb * (1.0 - ab) + sb * 0.5 - ab * 0.18 # r18: ponta p/ baixo no pulo
 		# Bracinhos em oposicao; no ar abrem p/ cima; deslize p/ tras
 		var arm := _bp("arm%d" % side)
-		var swing := -sin(ph) * 0.75 * rb
+		var swing := -sin(ph) * lerpf(0.50, 0.62, speed_b) * rb # r19 arte A4
 		var arm_x := lerpf(swing, lerpf(3.02, 2.38, fall_b), ab) # r18: V p/ cima, sem T
 		arm_x = lerpf(arm_x, -1.05, sb)
 		arm_x = lerpf(arm_x, 3.05 if side > 0 else -1.25, st_b) # r18: assimetria visivel
-		var arm_z_mag := lerpf(0.38, lerpf(0.62, 0.86, fall_b), ab)
+		var arm_z_mag := lerpf(lerpf(0.14, 0.20, speed_b), lerpf(0.62, 0.86, fall_b), ab) # r19
 		arm_z_mag = lerpf(arm_z_mag, 0.78, sb)
 		arm_z_mag = lerpf(arm_z_mag, 0.42 if side > 0 else 0.85, st_b)
 		var arm_z: float = side * arm_z_mag
@@ -2154,7 +2375,7 @@ func _animate_player(delta: float) -> void:
 		(sin(p * 2.0 - 0.9) * 0.09 * rb + anim_lag * 0.55) * SECONDARY_AMP,
 		0.0,
 		(sin(p - 0.7) * 0.08 * rb + anim_roll * 0.3) * SECONDARY_AMP)
-	acc.position.y = 1.16 + sb * 0.12 + sin(p * 2.0 - 1.1) * 0.03 * rb # r13: contra-squash, faixa fora dos olhos
+	acc.position.y = 1.14 + sb * 0.12 # r19 + sin(p * 2.0 - 1.1) * 0.03 * rb # r13: contra-squash, faixa fora dos olhos
 	# r14: faixa do Nin encolhe no squash (laje vermelha, juiz r13 item 2).
 	for i in range((body_parts["acc_groups"] as Array).size()):
 		var acc_grp := (body_parts["acc_groups"] as Array)[i] as Node3D
@@ -2203,7 +2424,7 @@ func _animate_player(delta: float) -> void:
 		happy_p.visible = happy_b > 0.02
 		var dark_k := 1.28 if Color(CHARACTERS[character].color).get_luminance() < 0.40 else 1.0
 		happy_p.scale = Vector3(1.12, 1.15, 1.0) * dark_k * maxf(happy_b, 0.001)
-		_bp("cheek%d" % side).scale = Vector3(1.15, 0.65, 0.3) \
+		_bp("cheek%d" % side).scale = Vector3(1.25, 0.6, 0.3) \
 			* Vector3(1.0 + happy_b * 0.18, 1.0 + happy_b * 0.12, 1.0)
 	# r16: Pingo nao tem boca separada (o bico e a boca): sem a
 	# linhazinha sobre a barriga branca, que flertava com barba
@@ -2216,7 +2437,7 @@ func _animate_player(delta: float) -> void:
 	_bp("mouth_dots").scale = Vector3(1.0 + happy_b * 0.30, 1.0 - happy_b * 0.55, 1.0)
 	var face_p := _bp("face")
 	face_p.rotation.x = sb * 0.36
-	face_p.position = Vector3(0, 0.64 + sb * 0.05, -0.44 - sb * 0.055)
+	face_p.position = Vector3(0, 0.64 + sb * 0.05, -0.47 - sb * 0.055) # r19
 	face_p.scale = Vector3(1.0, 1.0 + sb * 0.38, 1.0)
 	# Morte: tomba e achata; reviver: pop elastico
 	anim_die_t += delta
@@ -2254,8 +2475,18 @@ func _process(delta: float) -> void:
 				_fx_time_reset()
 	if paused:
 		return
+	if resume_countdown > 0.0: # r19 C3 contagem congelada <=1,2 s
+		resume_countdown -= delta
+		if ui_countdown_label:
+			ui_countdown_label.text = str(maxi(int(ceil(resume_countdown / 0.4)), 1))
+			ui_countdown_label.visible = resume_countdown > 0.0
+		if resume_countdown <= 0.0 and music_player:
+			music_player.stream_paused = false
+		return
+	if not alive and menu and menu.visible and not _prewarm.is_empty():
+		_prewarm_one() # r19 pool: 1 visual/frame no menu
 	# Cenario sempre se movendo no menu (vitrine) e no jogo
-	var world_speed := speed if alive else 6.0
+	var world_speed := speed if alive else 9.0 # r19 vitrine viva
 	for d in dashes:
 		d.position.z += world_speed * delta
 		if d.position.z > 10.0:
@@ -2300,21 +2531,27 @@ func _process(delta: float) -> void:
 		_animate_player(delta)
 		_update_camera(delta)
 		return
-	# r18 velocidade padrao Subway: 10,5 -> 21,0 (2x) em ~201s, aceleracao
-	# decrescente por faixa; catch-up x2 pos-tropeco/revive.
+	# r19 velocidade padrao Subway: 14,0 -> 24,0 em ~159 s, aceleracao
+	# decrescente por faixa; catch-up x2,5 pos-tropeco/revive.
 	var accel := 0.0
-	for band in [[13.0, 0.070], [16.0, 0.060], [18.5, 0.052], [20.0, 0.042], [21.0, 0.032]]:
+	for band in SPEED_BANDS:
 		if speed < band[0]:
 			accel = band[1]
 			break
 	if speed < _speed_peak - 0.3:
-		accel = minf(accel * 2.0, 0.14)
-	speed = minf(speed + accel * delta, 21.0)
+		accel = minf(accel * 2.5, 0.20)
+	speed = minf(speed + accel * delta, SPEED_TOP)
 	distance += speed * delta
 	score += speed * delta * (2.0 if multi_t > 0.0 else 1.0) # 1pt/m; combo so em bonus
+	var prev_magnet := magnet_t
+	var prev_sneakers := sneakers_t
+	var prev_multi := multi_t
 	magnet_t = maxf(magnet_t - delta, 0.0)
 	sneakers_t = maxf(sneakers_t - delta, 0.0)
 	multi_t = maxf(multi_t - delta, 0.0)
+	if (prev_magnet > 0.0 and magnet_t <= 0.0) or (prev_sneakers > 0.0 and sneakers_t <= 0.0) \
+			or (prev_multi > 0.0 and multi_t <= 0.0):
+		_play_sfx("power_end") # r19 som orfao ligado
 	_prog_tick(delta)
 	stumble_cd = maxf(stumble_cd - delta, 0.0)
 	invuln_t = maxf(invuln_t - delta, 0.0)
@@ -2323,17 +2560,16 @@ func _process(delta: float) -> void:
 		input_buffer = ""
 	player.visible = true # bolha de invulneravel em vez de piscar sumindo
 	# SPEED UP avisado nos marcos (comportamento medido nos videos)
-	var speedup_at := [13.0, 16.0, 18.5, 20.0] # banner sem degrau (r18)
-	if _speedup_i < speedup_at.size() and speed >= speedup_at[_speedup_i]:
+	if _speedup_i < SPEEDUP_AT.size() and speed >= SPEEDUP_AT[_speedup_i]:
 		_speedup_i += 1
 		if speed >= _speed_peak - 0.01:
-			_show_banner("ACELEROU!")
+			_show_banner("ACELEROU!", Color(0.55, 0.92, 1.0), 2)
 			_play_sfx("countdown_go")
 	_speed_peak = maxf(_speed_peak, speed)
 	if distance >= _marco_next:
 		_marco_next += 750.0
 		coins += 20
-		_show_banner("MARCO %dm! +20 MOEDAS" % int(distance))
+		_show_banner("MARCO %dm! +20 MOEDAS" % int(distance), Color(1.0, 0.85, 0.24), 2)
 		_play_sfx("coin_combo")
 	_update_lane(delta)
 	if player.position.y > 0.0 or velocity_y > 0.0:
@@ -2343,10 +2579,10 @@ func _process(delta: float) -> void:
 		if player.position.y == 0.0:
 			if fall < -6.0:
 				_play_sfx("land_soft")
-				cam_dip = clampf(-fall / 60.0, 0.05, 0.22)
-				_fx_dust(player.position + Vector3(0, 0.08, -0.45), clampf(-fall / 14.0, 0.35, 0.65))
+				cam_dip = clampf(-fall / 110.0, 0.03, 0.10)
+				_fx_dust(player.position + Vector3(0, 0.08, -0.45), clampf(-fall / 20.0, 0.25, 0.45))
 				if fall < -20.0:
-					shake = maxf(shake, 0.12)
+					shake = maxf(shake, 0.08)
 			velocity_y = 0.0
 			if input_buffer == "jump":
 				input_buffer = ""
@@ -2361,10 +2597,12 @@ func _process(delta: float) -> void:
 	if spawn_timer <= 0.0:
 		_spawn_row()
 		spawn_timer = _next_spawn_gap / speed
-	var to_remove: Array = []
+	_update_record_line() # r19 N1 faixa do recorde a <250 m
+	_to_remove.clear()
 	for item in items:
 		item.node.position.z += speed * delta
-		if item.kind == "coin" and magnet_t > 0.0 and item.node.position.z > -14.0:
+		if item.kind == "coin" and magnet_t > 0.0 and item.node.position.z > -14.0 \
+				and item.node.position.z < 1.5:
 			item.node.position.x = lerpf(item.node.position.x, player.position.x, minf(delta * 7.0, 1.0))
 			item.node.position.y = lerpf(item.node.position.y, player.position.y + 1.0, minf(delta * 7.0, 1.0))
 		if item.kind == "coin":
@@ -2372,15 +2610,22 @@ func _process(delta: float) -> void:
 		if item.kind == "block_pickup":
 			item.node.rotation.y = sin(anim_t * 3.0 + item.node.position.z) * 0.35
 			item.node.position.y = 0.85 + sin(anim_t * 4.0 + item.node.position.z * 0.5) * 0.12
-		if item.kind == "wall" and item.node.has_meta("wall_check"):
-			(item.node.get_meta("wall_check") as Node3D).visible = blocks >= int(item.node.get_meta("wall_num", 3))
+		if item.kind == "wall":
+			_update_wall_visual(item) # r19 Parede Viva + check
 		var z: float = item.node.position.z
 		var dx_real := absf(player.position.x - LANES[item.lane])
+		var dx_node := absf(player.position.x - item.node.position.x)
 		var swept := speed * delta + 0.7
 		if dx_real < 0.85 and ((item.kind == "car" and z > -swept and z < 5.2) or (item.kind == "longo" and z > -swept and z < 3.6) or (item.kind == "bus" and z > -swept and z < 10.0)):
-			_hit()
-			return
-		if not item.passed and z > -swept and z < 0.7 and dx_real < 0.95:
+			_hit_item(item) # r19 P0-1 sem freeze
+			if not alive:
+				break
+			continue
+		var near := dx_real < 0.95
+		if item.kind == "coin" or item.kind == "block_pickup" or item.kind == "magnet" \
+				or item.kind == "shield" or item.kind == "sneakers" or item.kind == "multi":
+			near = dx_node < (1.1 if magnet_t > 0.0 and item.kind == "coin" else 0.95) # r19 P0-3
+		if not item.passed and z > -swept and z < 0.7 and near:
 			if item.kind == "coin":
 				if absf(item.node.position.y - (player.position.y + 1.0)) < 1.25:
 					item.passed = true
@@ -2389,13 +2634,13 @@ func _process(delta: float) -> void:
 					score += 10.0 * float(combo_mult)
 					_run_bonus += 10 * combo_mult
 					_combo_feed(COMBO_FEED_COIN)
-					sfx.coin.pitch_scale = 1.0 + minf(coins % 12, 11) * 0.04
+					sfx.coin.pitch_scale = 1.0 + minf(coins % 12, 11) * 0.04 + float(combo_mult - 1) * 0.06
 					sfx.coin.play()
 					if coins % 8 == 0:
 						_play_sfx("coin_combo")
 					_fx_spark(item.node.global_position)
 					_coin_fly()
-					to_remove.append(item)
+					_to_remove.append(item)
 			elif item.kind == "block_pickup":
 				if absf(item.node.position.y - (player.position.y + 0.75)) < 1.3:
 					item.passed = true
@@ -2407,12 +2652,12 @@ func _process(delta: float) -> void:
 					_run_bonus += 15 * combo_mult
 					_combo_feed(COMBO_FEED_BLOCK)
 					_play_sfx("ui_click")
-					_fx_spark(item.node.global_position)
+					_fx_spark(item.node.global_position, item.col, 0.6)
 					if blocks % 10 == 0:
 						score += 50.0
 						_run_bonus += 50
-						_show_banner("%d BLOQUINHOS! +50" % blocks)
-					to_remove.append(item)
+						_show_banner("%d BLOQUINHOS! +50" % blocks, Color(1.0, 0.85, 0.24), 2)
+					_to_remove.append(item)
 			elif item.kind == "wall":
 				var need: int = int(item.node.get_meta("wall_num", 3))
 				if blocks >= need:
@@ -2422,24 +2667,31 @@ func _process(delta: float) -> void:
 					_run_bonus += need * 20 * combo_mult
 					_combo_add_streak(2)
 					_combo_feed(0.0, true)
-					shake = maxf(shake, 0.3)
+					_run_walls += 1
+					shake = maxf(shake, 0.18)
 					_play_sfx("shield_break")
+					_haptic(60)
 					_fx_power(item.node.global_position + Vector3(0, 1.4, 0), "multi")
-					_show_banner("PAREDE QUEBRADA! +%d" % (need * 20 * combo_mult))
-					to_remove.append(item)
+					_fx_dust(item.node.global_position + Vector3(0, 0.15, -0.3), 0.8)
+					_show_banner("PAREDE QUEBRADA! +%d" % (need * 20 * combo_mult), Color(1.0, 0.62, 0.25), 3)
+					_to_remove.append(item)
 				else:
-					_hit()
-					return
+					_hit_item(item)
+					if not alive:
+						break
 			elif item.kind == "barrier":
 				if player.position.y < 0.8:
-					_hit()
-					return
+					_hit_item(item)
+					if not alive:
+						break
+				else:
+					item.passed = true
+					_row_cleared(item, false) # r19 P0-4 pulo limpo premia
+			elif item.kind == "magnet" or item.kind == "shield" \
+					or item.kind == "sneakers" or item.kind == "multi":
 				item.passed = true
-			elif item.kind in ["magnet", "shield", "sneakers", "multi"]:
-				item.passed = true
-				to_remove.append(item)
+				_to_remove.append(item)
 				sfx.power.play()
-				Input.vibrate_handheld(50)
 				_fx_power(item.node.global_position, item.kind)
 				_prog_event("poderes")
 				_combo_feed(COMBO_FEED_POWER)
@@ -2449,32 +2701,24 @@ func _process(delta: float) -> void:
 					"sneakers": sneakers_t = _prog_power_duration("sneakers")
 					"multi": multi_t = _prog_power_duration("multi")
 			elif item.kind == "tall":
-				_hit()
-				return
+				_hit_item(item)
+				if not alive:
+					break
 			elif item.kind == "block":
 				if sliding <= 0.0:
-					_hit()
-					return
-				item.passed = true
-		if not item.passed and z > 0.8 and item.kind in ["barrier", "block", "car", "bus", "tall", "longo"]:
+					_hit_item(item)
+					if not alive:
+						break
+				else:
+					item.passed = true
+					_row_cleared(item, false) # r19 P0-4 deslize limpo premia
+		if not item.passed and z > 0.8 and _is_obstacle_kind(str(item.kind)):
 			item.passed = true
-			var rid: int = int(item.get("row_id", -1))
-			if rid >= 0 and not _nm_rows.has(rid):
-				_nm_rows[rid] = true
-				_combo_add_streak(1) # Sequencia Fofa x1..x4 (6 fileiras/nivel)
-				score += 5.0 * float(combo_mult)
-				_run_bonus += 5 * combo_mult
-				if absf(LANES[item.lane] - player.position.x) < 2.6 and item.lane != lane:
-					score += 20.0 * float(combo_mult)
-					_run_bonus += 20 * combo_mult
-					_combo_feed(COMBO_FEED_NEAR_MISS)
-					_prog_event("near_miss")
-					_fx_near_miss()
-					_play_sfx("near_miss")
-		if z > 30.0:
-			to_remove.append(item)
-	for item in to_remove:
-		item.node.queue_free()
+			_row_cleared(item, true)
+		if z > 30.0 and not _to_remove.has(item):
+			_to_remove.append(item)
+	for item in _to_remove:
+		_despawn_item(item) # r19 pool
 		items.erase(item)
 	_combo_tick(delta)
 	hud_t -= delta
@@ -2522,7 +2766,7 @@ func _slide() -> void:
 		sliding = SLIDE_TIME # C2: 0,55 s (era 0,7)
 		sfx.slide.pitch_scale = 1.0
 		sfx.slide.play()
-		_fx_dust(player.position + Vector3(0, 0.08, -0.10), 0.85) # r13: nasce nos pes, abre p/ os lados
+		_fx_dust(player.position + Vector3(0, 0.08, -0.10), 0.6) # r13: nasce nos pes, abre p/ os lados
 
 
 ## ----------------------------------------------------------------------------
@@ -2596,6 +2840,10 @@ func _handle_swipe(swipe: Vector2) -> void:
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo:
+		if event.keycode == KEY_ESCAPE or event.keycode == KEY_BACK:
+			_on_back_pressed() # r19 C3 Voltar do Android
+			get_viewport().set_input_as_handled()
+			return
 		match event.keycode:
 			KEY_LEFT, KEY_A: _move(-1)
 			KEY_RIGHT, KEY_D: _move(1)
@@ -2678,15 +2926,15 @@ func _apply_scenario(idx: int) -> void:
 	# Estrada/laterais acompanham a zona: doce = chocolate/rosa/pastel.
 	if road_ref:
 		if idx == 3:
-			road_ref.material_override = _mat(Color(0.357, 0.227, 0.18), 0.0, 0.0, 0.0)
+			road_ref.material_override = _mat(Color(0.30, 0.19, 0.15), 0.0, 0.0, 0.0)
 			for w in walk_refs:
-				(w as MeshInstance3D).material_override = _mat(Color(0.42, 0.88, 0.66), 0.0, 0.0, 0.0)
+				(w as MeshInstance3D).material_override = _mat(Color(0.72, 0.96, 0.82), 0.0, 0.0, 0.0)
 			base_ref.material_override = _mat(Color(0.85, 0.62, 0.78), 0.0, 0.0, 0.0)
 		elif idx == 4:
-			road_ref.material_override = _mat(Color(0.34, 0.38, 0.54), 0.0, 0.0, 0.0)
+			road_ref.material_override = _mat(Color(0.32, 0.30, 0.56), 0.0, 0.0, 0.0)
 			for w in walk_refs:
-				(w as MeshInstance3D).material_override = _mat(Color(0.35, 0.85, 0.35), 0.0, 0.0, 0.0)
-			base_ref.material_override = _mat(Color(0.4, 0.82, 0.38), 0.0, 0.0, 0.0)
+				(w as MeshInstance3D).material_override = _mat(Color(0.42, 0.86, 0.42), 0.0, 0.0, 0.0)
+			base_ref.material_override = _mat(Color(0.45, 0.85, 0.45), 0.0, 0.0, 0.0)
 		else:
 			road_ref.material_override = _tex_mat("res://assets/road_v3.png", Vector3(1, 20, 1))
 			for w in walk_refs:
@@ -2704,7 +2952,12 @@ func _apply_scenario(idx: int) -> void:
 		sun_halo.visible = idx != 2
 	if petals_ref:
 		petals_ref.visible = idx != 4 # r17: sem petalas sakura na fazenda
-	_rebuild_slots()
+	# r19 P0-2: so reconstrói quando muda fazenda<->resto (era a cada corrida)
+	var farm_now := idx == 4
+	var farm_was := _applied_world == 4
+	if _applied_world == -1 or farm_now != farm_was:
+		_rebuild_slots()
+	_applied_world = idx
 	if _scenario_tween and _scenario_tween.is_valid():
 		_scenario_tween.kill()
 	var tw := create_tween().set_parallel(true)
@@ -3410,8 +3663,10 @@ func _cyl(parent: Node3D, radius: float, height: float, pos: Vector3, color: Col
 func _paint(inst: MeshInstance3D, metallic: float, roughness: float) -> MeshInstance3D:
 	var m := inst.material_override as StandardMaterial3D
 	if m:
+		m = m.duplicate() as StandardMaterial3D # r19 nao muta o cache
 		m.metallic = metallic
 		m.roughness = roughness
+		inst.material_override = m
 	return inst
 
 func _glass_box(parent: Node3D, size: Vector3, pos: Vector3, tint := Color(0.15, 0.32, 0.5)) -> MeshInstance3D:
@@ -3689,16 +3944,16 @@ func _crate(parent: Node3D, pos: Vector3, size: Vector3, rot_y: float, tint: Col
 	_box(holder, Vector3(size.x + 0.05, 0.06, size.z + 0.05), Vector3(0, size.y * 0.5 + 0.02, 0), batten)
 
 func _make_crates() -> Node3D:
+	# r19 caixa-X unica laranja (silhueta de pular, sem FRAGIL/sacos/tabua)
 	var node := Node3D.new()
-	var woods := [Color(0.78, 0.58, 0.34), Color(0.7, 0.5, 0.3), Color(0.84, 0.64, 0.4)]
-	_crate(node, Vector3(-0.08, 0.3, 0), Vector3(1.58, 0.6, 1.12), 4.0, woods[rng.randi() % 3])
-	_crate(node, Vector3(0.1, 0.88, -0.05), Vector3(1.24, 0.52, 0.96), -7.0, woods[rng.randi() % 3])
-	_box(node, Vector3(0.52, 0.3, 0.03), Vector3(0.1, 0.88, 0.46), Color(0.96, 0.94, 0.88))
-	_label3d(node, "FRAGIL", Vector3(0.1, 0.88, 0.49), 0.0028, Color(0.75, 0.18, 0.16))
-	_sphere(node, 0.26, Vector3(-0.78, 0.16, 0.52), Color(0.8, 0.7, 0.52), Vector3(1.15, 0.68, 1.15)) # saco
-	_sphere(node, 0.2, Vector3(0.82, 0.13, 0.48), Color(0.72, 0.62, 0.45), Vector3(1.15, 0.68, 1.15))
-	var plank := _box(node, Vector3(0.24, 1.15, 0.05), Vector3(0.86, 0.42, -0.1), woods[0])
-	plank.rotation_degrees = Vector3(0, 0, -38)
+	var orange := Color(0.95, 0.55, 0.15)
+	_box(node, Vector3(1.7, 1.25, 1.3), Vector3(0, 0.625, 0), orange)
+	_box(node, Vector3(1.78, 0.14, 1.38), Vector3(0, 1.28, 0), orange.darkened(0.18))
+	_box(node, Vector3(1.78, 0.14, 1.38), Vector3(0, 0.07, 0), orange.darkened(0.18))
+	for lean in [-1, 1]:
+		var bar := _box(node, Vector3(0.2, 1.55, 0.06), Vector3(0, 0.66, 0.67),
+			orange.darkened(0.3))
+		bar.rotation_degrees = Vector3(0, 0, lean * 38)
 	return node
 
 func _make_tires() -> Node3D:
@@ -3761,15 +4016,15 @@ func _make_sign() -> Node3D:
 	var node := Node3D.new()
 	var steel := Color(0.45, 0.48, 0.55)
 	for side in [-1, 1]:
-		_cyl(node, 0.055, 2.5, Vector3(side * 0.96, 1.25, 0), steel)
-		_cyl(node, 0.068, 0.2, Vector3(side * 0.96, 0.62, 0), Color.WHITE)
-		_cyl(node, 0.068, 0.2, Vector3(side * 0.96, 1.12, 0), Color(0.9, 0.2, 0.22))
-		_sphere(node, 0.22, Vector3(side * 0.96, 0.11, 0.1), Color(0.76, 0.66, 0.48), Vector3(1.2, 0.55, 1.45))
-	var variant := rng.randi() % 3
+		_cyl(node, 0.045, 2.5, Vector3(side * 0.88, 1.25, 0), steel) # r19
+		_cyl(node, 0.058, 0.2, Vector3(side * 0.88, 0.62, 0), Color.WHITE)
+		_cyl(node, 0.058, 0.2, Vector3(side * 0.88, 1.12, 0), Color(0.9, 0.2, 0.22))
+		_sphere(node, 0.22, Vector3(side * 0.88, 0.11, 0.1), Color(0.76, 0.66, 0.48), Vector3(1.2, 0.55, 1.45))
+	var variant := 2 if rng.randf() < 0.7 else rng.randi() % 2 # r19 azul dominante
 	var panel_c: Color = [Color(0.98, 0.52, 0.13), Color(0.97, 0.96, 0.94), Color(0.14, 0.42, 0.85)][variant]
-	_box(node, Vector3(1.98, 0.98, 0.09), Vector3(0, 1.93, 0), panel_c)
-	_box(node, Vector3(2.04, 0.09, 0.12), Vector3(0, 2.45, 0), panel_c.darkened(0.25))
-	_box(node, Vector3(2.04, 0.09, 0.12), Vector3(0, 1.41, 0), panel_c.darkened(0.25))
+	_box(node, Vector3(2.0, 1.25, 0.09), Vector3(0, 2.0, 0), panel_c)
+	_box(node, Vector3(2.06, 0.09, 0.12), Vector3(0, 2.66, 0), panel_c.darkened(0.25))
+	_box(node, Vector3(2.06, 0.09, 0.12), Vector3(0, 1.34, 0), panel_c.darkened(0.25))
 	if variant == 0: # DESVIO com seta
 		_label3d(node, "DESVIO", Vector3(0, 2.16, 0.07), 0.0052, Color(0.1, 0.1, 0.12))
 		_box(node, Vector3(0.85, 0.17, 0.04), Vector3(-0.12, 1.68, 0.07), Color(0.1, 0.1, 0.12))
@@ -3781,12 +4036,13 @@ func _make_sign() -> Node3D:
 		var slash := _box(node, Vector3(0.14, 0.82, 0.04), Vector3(0, 1.98, 0.075), Color(0.88, 0.14, 0.18))
 		slash.rotation_degrees = Vector3(0, 0, 45)
 		_label3d(node, "PARE", Vector3(0, 1.56, 0.07), 0.0032, Color(0.12, 0.12, 0.14))
-	else: # placa azul com chevrons
-		_label3d(node, "REIDASH", Vector3(0, 2.18, 0.07), 0.0048, Color.WHITE)
-		for cx in [-0.45, 0.0, 0.45]:
+	else: # placa azul: chevrons GRANDES p/ baixo = deslize (sem texto)
+		for cy2 in [2.18, 1.82]:
 			for lean in [-1, 1]:
-				var chev := _box(node, Vector3(0.34, 0.13, 0.04), Vector3(cx + lean * 0.11, 1.72, 0.07), Color.WHITE)
-				chev.rotation_degrees = Vector3(0, 0, lean * 42)
+				var chev := _box(node, Vector3(0.72, 0.2, 0.04),
+					Vector3(lean * 0.3, cy2, 0.07), Color.WHITE)
+				chev.rotation_degrees = Vector3(0, 0, lean * 38)
+		_box(node, Vector3(2.0, 0.12, 0.04), Vector3(0, 1.44, 0.07), Color.WHITE)
 	var dome := _sphere(node, 0.12, Vector3(0, 2.6, 0), Color(1, 0.62, 0.1), Vector3(1, 0.85, 1))
 	dome.material_override = _mat(Color(1, 0.62, 0.1), 1.6)
 	_add_blinker(dome, rng.randf() * 0.9)
@@ -3817,9 +4073,9 @@ func _make_awning() -> Node3D:
 
 func _make_cake() -> Node3D:
 	var node := Node3D.new()
-	_cyl(node, 0.85, 0.55, Vector3(0, 0.28, 0), Color(0.98, 0.6, 0.75))
-	_cyl(node, 0.68, 0.45, Vector3(0, 0.78, 0), Color(1.0, 0.9, 0.94))
-	_cyl(node, 0.5, 0.38, Vector3(0, 1.18, 0), Color(0.62, 0.45, 0.98))
+	_cyl(node, 0.95, 0.55, Vector3(0, 0.28, 0), Color(0.98, 0.6, 0.75)) # r19 gordo
+	_cyl(node, 0.76, 0.45, Vector3(0, 0.78, 0), Color(1.0, 0.9, 0.94))
+	_cyl(node, 0.56, 0.38, Vector3(0, 1.18, 0), Color(0.62, 0.45, 0.98))
 	for i in range(6):
 		var a := TAU * float(i) / 6.0
 		_sphere(node, 0.11, Vector3(cos(a) * 0.62, 1.02, sin(a) * 0.62), Color(0.92, 0.2, 0.32))
@@ -3885,7 +4141,7 @@ func _make_marshmallow() -> Node3D:
 	# Fundos nominais (topo - altura): 1,60 / 1,44 / 1,68 / 1,52 m.
 	var xs := [-0.72, -0.24, 0.25, 0.71]
 	var zs := [-0.05, 0.07, -0.06, 0.05]
-	var rs := [0.21, 0.23, 0.2, 0.22]
+	var rs := [0.26, 0.28, 0.25, 0.27] # r19 gordo
 	var hs := [0.7, 0.8, 0.52, 0.66]
 	var tops := [2.3, 2.24, 2.2, 2.18]
 	var tilts := [7.0, -6.0, 9.0, -8.0]
@@ -3984,11 +4240,17 @@ func _make_porquinho() -> Node3D:
 	return node
 
 func _make_tower() -> Node3D:
+	# r19 FID-P10: 3 blocos gordos empilhados com rostinho no de baixo
 	var node := Node3D.new()
-	var cols := [Color(0.95, 0.45, 0.55), Color(0.35, 0.85, 0.9), Color(1.0, 0.8, 0.3), Color(0.55, 0.9, 0.55), Color(0.7, 0.55, 0.98)]
-	for i in range(5):
-		_rbox(node, Vector3(1.15 - i * 0.07, 0.62, 1.15 - i * 0.07), 0.14, Vector3(sin(float(i) * 1.7) * 0.08, 0.32 + i * 0.63, 0), cols[i], true)
-	_sphere(node, 0.17, Vector3(0, 3.55, 0), Color(1.0, 0.85, 0.3))
+	var cols := [Color(0.98, 0.55, 0.7), Color(0.45, 0.75, 0.98), Color(0.45, 0.9, 0.75)]
+	for i in range(3):
+		_rbox(node, Vector3(1.55, 1.05, 1.55), 0.16,
+			Vector3(sin(float(i) * 1.7) * 0.06, 0.53 + i * 1.06, 0), cols[i], true)
+	for side in [-1, 1]:
+		_sphere(node, 0.11, Vector3(side * 0.3, 0.66, 0.78), Color.WHITE, Vector3(1, 1.15, 0.4))
+		_sphere(node, 0.06, Vector3(side * 0.3, 0.64, 0.83), Color(0.14, 0.13, 0.22), Vector3(1, 1.15, 0.4))
+		_sphere(node, 0.09, Vector3(side * 0.52, 0.42, 0.78), Color(1, 0.6, 0.7), Vector3(1.1, 0.65, 0.35))
+	_sphere(node, 0.07, Vector3(0, 0.44, 0.8), Color(0.35, 0.18, 0.24), Vector3(1.4, 0.7, 0.4))
 	return node
 
 func _make_melancia() -> Node3D:
@@ -3998,9 +4260,9 @@ func _make_melancia() -> Node3D:
 	# r14: fatia 2,05 x 1,13 m (era 1,9 x 1,05); placa desceu p/ a
 	# base, polpa inteira acima dela. Semente pousa na superficie
 	# do elipsoide (z calculado), nao flutua na frente.
-	_sphere(node, 0.95, Vector3(0, 0.08, 0), Color(0.16, 0.55, 0.28), Vector3(1.08, 1.1, 0.36))
-	_sphere(node, 0.82, Vector3(0, 0.12, 0.1), Color(0.85, 0.95, 0.7), Vector3(1.08, 1.1, 0.32))
-	_sphere(node, 0.73, Vector3(0, 0.14, 0.17), Color(0.96, 0.3, 0.42), Vector3(1.08, 1.1, 0.3))
+	_sphere(node, 1.02, Vector3(0, 0.08, 0), Color(0.16, 0.55, 0.28), Vector3(1.08, 1.1, 0.36))
+	_sphere(node, 0.88, Vector3(0, 0.12, 0.1), Color(0.85, 0.95, 0.7), Vector3(1.08, 1.1, 0.32))
+	_sphere(node, 0.79, Vector3(0, 0.14, 0.17), Color(0.96, 0.3, 0.42), Vector3(1.08, 1.1, 0.3))
 	for sx in [-0.48, -0.16, 0.16, 0.48]:
 		for sy in [0.54, 0.76]:
 			var px: float = sx * (1.02 - sy * 0.38)
@@ -4222,35 +4484,45 @@ func _long_visual() -> String:
 func _spawn_coin(lane_i: int, x: float, y: float, z: float) -> void:
 	if _coin_mesh == null:
 		var carr: Array = []
-		_mcyl(carr, Vector3.ZERO, 0.44, 0.44, 0.11, Color(1.0, 0.72, 0.12),
-			Vector3(PI * 0.5, 0, 0))
-		_mcyl(carr, Vector3(0, 0, 0.05), 0.32, 0.32, 0.04,
-			Color(1.0, 0.88, 0.34), Vector3(PI * 0.5, 0, 0))
-		_msph(carr, Vector3(0, 0, 0.07), 0.15, Color(1.0, 0.96, 0.62),
+		_mcyl(carr, Vector3.ZERO, 0.34, 0.34, 0.11, Color(0.72, 0.45, 0.06),
+			Vector3(PI * 0.5, 0, 0)) # r19 moeda O0,68 aro escuro
+		_mcyl(carr, Vector3(0, 0, 0.05), 0.25, 0.25, 0.04,
+			Color(1.0, 0.85, 0.3), Vector3(PI * 0.5, 0, 0))
+		_msph(carr, Vector3(0, 0, 0.07), 0.12, Color(1.0, 0.96, 0.62),
 			Vector3(1, 1, 0.45))
 		_coin_mesh = _merged_mesh(carr)
-	var node := Node3D.new()
+	var node := _pool_get("coin")
+	if node == null:
+		node = Node3D.new()
+		var coin := MeshInstance3D.new()
+		coin.mesh = _coin_mesh
+		coin.material_override = _merged_material(true)
+		coin.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		node.add_child(coin)
 	node.position = Vector3(x, y, z)
+	node.rotation = Vector3.ZERO
+	node.scale = Vector3.ONE
+	node.visible = true
 	add_child(node)
-	var coin := MeshInstance3D.new()
-	coin.mesh = _coin_mesh
-	coin.material_override = _merged_material(true)
-	coin.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	node.add_child(coin)
-	items.append({node = node, kind = "coin", lane = lane_i, passed = false})
+	items.append({node = node, kind = "coin", lane = lane_i, passed = false, visual = "coin"})
 
 func _spawn_power(lane_i: int) -> void:
 	var kinds := ["magnet", "shield", "sneakers", "multi"]
 	var pk: String = kinds[rng.randi() % kinds.size()]
 	var pcolors := {"magnet": Color(0.95, 0.25, 0.35), "shield": Color(0.25, 0.75, 0.98),
 		"sneakers": Color(0.35, 0.9, 0.45), "multi": Color(0.98, 0.8, 0.2)}
-	var node := Node3D.new()
+	var node := _pool_get("power_" + pk)
+	if node == null:
+		node = Node3D.new()
+		_sphere(node, 0.52, Vector3.ZERO, pcolors[pk]).material_override = _mat(pcolors[pk], 0.9)
+		_torus(node, 0.58, 0.68, Vector3.ZERO, Color.WHITE, Vector3(70, 0, 20))
+		_sphere(node, 0.3, Vector3(0, 0, 0.38), Color.WHITE).material_override = _mat(Color.WHITE, 0.7)
 	node.position = Vector3(LANES[lane_i], 1.15, -72)
+	node.rotation = Vector3.ZERO
+	node.scale = Vector3.ONE
+	node.visible = true
 	add_child(node)
-	_sphere(node, 0.52, Vector3.ZERO, pcolors[pk]).material_override = _mat(pcolors[pk], 0.9)
-	_torus(node, 0.58, 0.68, Vector3.ZERO, Color.WHITE, Vector3(70, 0, 20))
-	_sphere(node, 0.3, Vector3(0, 0, 0.38), Color.WHITE).material_override = _mat(Color.WHITE, 0.7)
-	items.append({node = node, kind = pk, lane = lane_i, passed = false})
+	items.append({node = node, kind = pk, lane = lane_i, passed = false, visual = "power_" + pk})
 	_rows_since_power = 0
 
 func _spawn_coins(row: Dictionary) -> void:
@@ -4603,35 +4875,38 @@ func _append_pattern(name: String) -> void:
 		_pattern_queue.append(row)
 		_plan_free = int(row.free)
 
-func _row_action(row: Dictionary) -> String:
-	var kinds := {}
+func _row_actions(row: Dictionary) -> Array:
+	# r19 P1-7: conjunto de acoes possiveis (fileira mista conta todas)
+	var acts := []
 	for v in row.cells:
-		if v != "":
-			kinds[_collision_kind(v)] = true
-	if kinds.size() == 1 and kinds.has("barrier"):
-		return "jump"
-	if kinds.size() == 1 and kinds.has("block"):
-		return "slide"
-	return "lane"
+		if v == "":
+			if not acts.has("lane"):
+				acts.append("lane")
+		else:
+			var k := _collision_kind(v)
+			var a := "jump" if k == "barrier" else ("slide" if k == "block" else "lane")
+			if not acts.has(a):
+				acts.append(a)
+	return acts
 
 func _transition_react(cur: Dictionary, nxt: Dictionary) -> float:
 	# Tempo minimo entre cruzar cur e cruzar nxt, pela fisica atual:
 	# pulo dura 0,665 s no ar (0,878 s com tenis), deslize 0,55 s,
 	# troca de faixa ~0,2 s. Pulo->pulo 1,12 s: com tenis sobram
-	# 0,24 s de chao p/ pousar e pular de novo (era 0,95 = 0,07 s).
+	# 0,24 s de chao p/ pousar e pular de novo. Pior caso das acoes (P1-7).
 	var react := 0.58
-	var a := _row_action(cur)
-	var b := _row_action(nxt)
-	if a == "jump" and b == "slide":
-		react = maxf(react, 1.05)
-	elif a == "slide" and b == "jump":
-		react = maxf(react, 1.0)
-	elif a == "jump" and b == "jump":
-		react = maxf(react, 1.12)
-	elif a == "slide" and b == "slide":
-		react = maxf(react, 0.8)
-	elif b == "jump" or b == "slide":
-		react = maxf(react, 0.75)
+	for a in _row_actions(cur):
+		for b in _row_actions(nxt):
+			if a == "jump" and b == "slide":
+				react = maxf(react, 1.05)
+			elif a == "slide" and b == "jump":
+				react = maxf(react, 1.0)
+			elif a == "jump" and b == "jump":
+				react = maxf(react, 1.12)
+			elif a == "slide" and b == "slide":
+				react = maxf(react, 0.8)
+			elif b == "jump" or b == "slide":
+				react = maxf(react, 0.75)
 	var delta_free := absi(int(nxt.free) - int(cur.free))
 	if delta_free == 2:
 		react = maxf(react, 1.0)
@@ -4678,13 +4953,17 @@ func _prog_ensure_daily() -> void:
 	prog_dirty = true
 
 func _prog_mission_def() -> Dictionary:
+	if prog_mission_index == _prog_mission_cache_idx and not _prog_mission_cache.is_empty():
+		return _prog_mission_cache # r19 cache: sem dict novo por frame
 	var def: Dictionary = PROG_MISSIONS[prog_mission_index % PROG_MISSIONS.size()]
 	var cycle := int(prog_mission_index / PROG_MISSIONS.size())
-	return {
+	_prog_mission_cache = {
 		kind = str(def.kind),
 		target = int(def.base) + cycle * int(def.step),
 		reward = int(def.reward) + cycle * 10,
 	}
+	_prog_mission_cache_idx = prog_mission_index
+	return _prog_mission_cache
 
 func _prog_goal_label(kind: String, target: int) -> String:
 	match kind:
@@ -4729,14 +5008,12 @@ func _prog_check_completions() -> void:
 		prog_mission_index += 1
 		prog_mission_progress = 0.0
 		prog_mission_survive_base = prog_run_seconds
-		prog_dirty = true
-		_save()
+		prog_dirty = true # r19: sem _save no caminho da coleta (salva em evento/30 s)
 	if not prog_daily_done and prog_daily_target > 0 and prog_daily_progress >= float(prog_daily_target):
 		prog_daily_done = true
 		bank += prog_daily_reward
 		prog_run_rewards.append("Desafio diário completo! (+%d moedas)" % prog_daily_reward)
 		prog_dirty = true
-		_save()
 
 func _prog_add_progress(kind: String, amount: float) -> void:
 	if amount <= 0.0:
@@ -4748,7 +5025,7 @@ func _prog_add_progress(kind: String, amount: float) -> void:
 	if not prog_daily_done and prog_daily_kind == kind:
 		prog_daily_progress += amount
 		prog_dirty = true
-	_prog_check_completions()
+	# conclusao conferida no _prog_tick (0,25 s) e na morte: sem custo por frame
 
 func _prog_event(kind: String, amount := 1) -> void:
 	match kind:
@@ -4782,10 +5059,13 @@ func _prog_tick(delta: float) -> void:
 		if survived_daily > prog_daily_progress:
 			prog_daily_progress = survived_daily
 			prog_dirty = true
-	_prog_check_completions()
+	_prog_check_t -= delta
+	if _prog_check_t <= 0.0:
+		_prog_check_t = 0.25
+		_prog_check_completions()
 	prog_save_timer -= delta
 	if prog_dirty and prog_save_timer <= 0.0:
-		prog_save_timer = 5.0
+		prog_save_timer = 30.0 # r19 rede de seguranca (morte/pausa salvam)
 		_save()
 
 func _prog_on_start_run() -> void:
@@ -4802,10 +5082,13 @@ func _prog_on_start_run() -> void:
 
 func _prog_on_die() -> String:
 	_prog_ensure_daily()
+	_prog_check_completions()
 	bank += maxi(coins - prog_coins_banked, 0)
 	prog_coins_banked = coins
 	if int(distance) > best:
 		best = int(distance)
+	if int(score) > best_score: # r19 recorde de pontos
+		best_score = int(score)
 	_save()
 	var summary := ""
 	for line in prog_run_rewards:
@@ -5181,7 +5464,7 @@ func _build_hud(layer: CanvasLayer) -> void:
 	_ui_coin_dot(coin_row, 38)
 	ui_coin_label = _label(coin_row, "0", 38, Color(1.0, 0.92, 0.6))
 	# Distancia pequena sob as moedas
-	var dist_pill := _ui_pill(ui_hud_root, Color(0.18, 0.16, 0.42, 0.75), 12, 5)
+	var dist_pill := _ui_pill(ui_hud_root, Color(0.18, 0.16, 0.42, 0.55), 12, 5) # r19
 	dist_pill.offset_left = 18
 	dist_pill.offset_top = 90
 	dist_pill.offset_right = 196
@@ -5219,20 +5502,27 @@ func _build_hud(layer: CanvasLayer) -> void:
 	block_pill.offset_left = -72
 	block_pill.offset_right = 72
 	block_pill.offset_top = 124
-	block_pill.offset_bottom = 176
+	block_pill.offset_bottom = 198 # r19 subtexto da parede (ideia 2)
+	var block_v := VBoxContainer.new()
+	block_v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	block_v.add_theme_constant_override("separation", 0)
+	block_pill.add_child(block_v)
 	var block_row := HBoxContainer.new()
 	block_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	block_row.add_theme_constant_override("separation", 10)
 	block_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	block_pill.add_child(block_row)
+	block_v.add_child(block_row)
 	ui_block_dot = _ui_dot(block_row, BLOCK_COLORS[0], 30, Color(1, 1, 1, 0.9))
 	ui_block_label = _label(block_row, "0", 34)
+	ui_block_sub = _label(block_v, "", 19, Color(0.88, 0.82, 1.0))
+	ui_block_sub.add_theme_constant_override("outline_size", 0)
+	ui_block_sub.visible = false
 	ui_banner = _label(ui_hud_root, "", 54, Color(1.0, 0.85, 0.24))
 	ui_banner.anchor_left = 0.5
 	ui_banner.anchor_right = 0.5
 	ui_banner.offset_left = -300
 	ui_banner.offset_right = 300
-	ui_banner.offset_top = 430
+	ui_banner.offset_top = 400 # r19
 	ui_banner.offset_bottom = 510
 	ui_banner.visible = false
 	# Poderes ativos
@@ -5247,7 +5537,7 @@ func _build_hud(layer: CanvasLayer) -> void:
 	ui_power_chips["magnet"] = _ui_power_chip(powers, "Ímã", Color(0.95, 0.3, 0.42))
 	ui_power_chips["shield"] = _ui_power_chip(powers, "Escudo", Color(0.25, 0.72, 0.98))
 	ui_power_chips["sneakers"] = _ui_power_chip(powers, "Tênis", Color(0.35, 0.88, 0.45))
-	ui_power_chips["multi"] = _ui_power_chip(powers, "Pontos x2", UI_GOLD)
+	ui_power_chips["multi"] = _ui_power_chip(powers, "Distância x2", UI_GOLD) # r19 nome honesto
 	# Combo (rodada 12): pilula roxa sob a pausa, espelho da distancia.
 	# Mostra nivel, progresso p/ proximo e barrinha da janela que decai.
 	ui_combo_pill = PanelContainer.new()
@@ -5256,10 +5546,10 @@ func _build_hud(layer: CanvasLayer) -> void:
 		_ui_style(Color(0.30, 0.18, 0.55, 0.94), 26, Color(0.82, 0.72, 1.0, 0.65), 2, 14, 7))
 	ui_combo_pill.anchor_left = 1.0
 	ui_combo_pill.anchor_right = 1.0
-	ui_combo_pill.offset_left = -254
+	ui_combo_pill.offset_left = -218
 	ui_combo_pill.offset_right = -18
-	ui_combo_pill.offset_top = 96
-	ui_combo_pill.offset_bottom = 168
+	ui_combo_pill.offset_top = 104
+	ui_combo_pill.offset_bottom = 172 # r19 combo menor/mais baixo
 	ui_hud_root.add_child(ui_combo_pill)
 	var combo_v := VBoxContainer.new()
 	combo_v.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -5271,8 +5561,8 @@ func _build_hud(layer: CanvasLayer) -> void:
 	combo_row.alignment = BoxContainer.ALIGNMENT_CENTER
 	combo_v.add_child(combo_row)
 	_ui_dot(combo_row, Color(0.72, 0.50, 1.0), 22, Color(1, 1, 1, 0.9))
-	ui_combo_label = _label(combo_row, "COMBO x1", 30)
-	ui_combo_sub = _label(combo_v, "0/6 p/ x2", 20, Color(0.88, 0.82, 1.0))
+	ui_combo_label = _label(combo_row, "COMBO x1", 27)
+	ui_combo_sub = _label(combo_v, "0/6 p/ x2", 18, Color(0.88, 0.82, 1.0))
 	ui_combo_sub.add_theme_constant_override("outline_size", 0)
 	ui_combo_bar = ProgressBar.new()
 	ui_combo_bar.custom_minimum_size = Vector2(0, 12)
@@ -5304,7 +5594,7 @@ func _build_hud(layer: CanvasLayer) -> void:
 	ui_hint_pill.offset_right = 320
 	ui_hint_pill.offset_top = -126
 	ui_hint_pill.offset_bottom = -66
-	_label(ui_hint_pill, "Deslize para trocar de pista, pular e deslizar", 25)
+	ui_hint_label = _label(ui_hint_pill, "Deslize para trocar de pista, pular e deslizar", 25)
 	ui_hint_pill.visible = false
 	ui_hud_root.visible = false
 
@@ -5344,6 +5634,7 @@ func _build_menu(layer: CanvasLayer) -> void:
 	menu.add_child(vbox)
 	# Topo: recorde / moedas guardadas + logo
 	var top_margin := MarginContainer.new()
+	ui_top_margin = top_margin
 	top_margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	top_margin.add_theme_constant_override("margin_left", 24)
 	top_margin.add_theme_constant_override("margin_right", 24)
@@ -5358,6 +5649,9 @@ func _build_menu(layer: CanvasLayer) -> void:
 	ui_logo_box.add_child(badges)
 	var best_pill := _ui_pill(badges, Color(UI_NAVY, 0.78))
 	ui_best_label = _label(best_pill, "Recorde: 0 m", 27)
+	ui_best_score_label = _label(ui_logo_box, "", 22, Color(0.92, 0.96, 1.0, 0.85))
+	ui_best_score_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	ui_best_score_label.add_theme_constant_override("outline_size", 0)
 	var bspacer := Control.new()
 	bspacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	bspacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -5678,6 +5972,7 @@ func _on_char_equip_pressed() -> void:
 	_update_menu_info()
 
 func _build_missions_page(content: Control) -> void:
+	# (estatisticas vitalicias entram no fim da pagina)
 	var page := _ui_tab_page(content, 10)
 	menu_info = _label(page, "", 25, Color(0.35, 0.3, 0.55))
 	menu_info.add_theme_constant_override("outline_size", 0)
@@ -5702,6 +5997,9 @@ func _build_missions_page(content: Control) -> void:
 		bar.add_theme_stylebox_override("fill", _ui_style(UI_GREEN, 11))
 		row.add_child(bar)
 		ui_mission_bars.append(bar)
+	ui_stats_label = _label(page, "", 24, Color(0.35, 0.3, 0.55))
+	ui_stats_label.add_theme_constant_override("outline_size", 0)
+	ui_stats_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 
 
 func _build_shop_page(content: Control) -> void:
@@ -5710,10 +6008,17 @@ func _build_shop_page(content: Control) -> void:
 	var shop_title := _label(page, "Configurações e melhorias", 30, Color(0.2, 0.18, 0.45))
 	shop_title.add_theme_constant_override("outline_size", 0)
 	var snd := _ui_button(page, "Som: ligado", 28, Color(0.88, 0.86, 0.98), Vector2(0, 54), Color(0.2, 0.18, 0.45))
-	snd.pressed.connect(func() -> void:
-		muted = not muted
-		AudioServer.set_bus_mute(0, muted)
-		snd.text = "Som: desligado" if muted else "Som: ligado")
+	ui_sound_btns.append(snd)
+	snd.pressed.connect(func() -> void: _set_muted(not muted))
+	ui_vibrate_btn = _ui_button(page, "Vibração: ligada", 28, Color(0.88, 0.86, 0.98), Vector2(0, 54), Color(0.2, 0.18, 0.45))
+	ui_vibrate_btn.pressed.connect(func() -> void:
+		vibrate_on = not vibrate_on
+		_refresh_config_buttons()
+		_save())
+	var how := _ui_button(page, "Como jogar", 28, Color(0.88, 0.86, 0.98), Vector2(0, 54), Color(0.2, 0.18, 0.45))
+	how.pressed.connect(func() -> void:
+		_tutorial_replay = true
+		_start_run())
 	for kind in ["magnet", "sneakers", "multi"]:
 		var k: String = kind
 		var def: Dictionary = PROG_UPGRADES[k]
@@ -5727,6 +6032,8 @@ func _build_shop_page(content: Control) -> void:
 	# Nasce oculto: mensagem vazia nao reserva linha+separacao no fim
 	# da aba (era o respiro lavanda sob o Multi x2).
 	ui_shop_msg_label.visible = false
+	var ver := _label(page, "ReiDash · rodada 19", 22, Color(0.45, 0.42, 0.6))
+	ver.add_theme_constant_override("outline_size", 0)
 
 func _build_gameover(layer: CanvasLayer) -> void:
 	gameover = Control.new()
@@ -5779,6 +6086,16 @@ func _build_gameover(layer: CanvasLayer) -> void:
 	ui_gameover_rewards.add_theme_constant_override("line_spacing", 6)
 	ui_gameover_rewards.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	ui_gameover_rewards_panel.visible = false
+	ui_death_cause_label = _label(gscroll_vbox, "", 28, Color(0.55, 0.3, 0.3))
+	ui_death_cause_label.custom_minimum_size = Vector2(520, 0)
+	ui_death_cause_label.add_theme_constant_override("outline_size", 0)
+	ui_death_cause_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	ui_death_cause_label.visible = false
+	ui_run_summary_label = _label(gscroll_vbox, "", 27, Color(0.35, 0.3, 0.55))
+	ui_run_summary_label.custom_minimum_size = Vector2(520, 0)
+	ui_run_summary_label.add_theme_constant_override("outline_size", 0)
+	ui_run_summary_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	ui_run_summary_label.visible = false
 	var again := _ui_button(gvbox, "JOGAR DE NOVO", 42, UI_GREEN, Vector2(0, 84))
 	again.pressed.connect(_start_run)
 	ui_revive_btn = _ui_button(gvbox, "REVIVER (1x)", 36, UI_ORANGE, Vector2(0, 74))
@@ -5789,6 +6106,12 @@ func _build_gameover(layer: CanvasLayer) -> void:
 		started = false
 		menu.visible = true
 		_open_char_screen())
+	var to_menu_go := _ui_button(gvbox, "Menu", 34, Color(0.88, 0.86, 0.98), Vector2(0, 68), Color(0.2, 0.18, 0.45))
+	to_menu_go.pressed.connect(func() -> void:
+		_play_sfx("ui_back")
+		gameover.visible = false
+		started = false
+		menu.visible = true)
 	gameover.visibility_changed.connect(_on_gameover_visibility_changed)
 
 func _build_pause_overlay(layer: CanvasLayer) -> void:
@@ -5816,18 +6139,10 @@ func _build_pause_overlay(layer: CanvasLayer) -> void:
 	var resume := _ui_button(pvbox, "CONTINUAR", 42, UI_GREEN, Vector2(0, 88))
 	resume.pressed.connect(_on_pause_pressed)
 	var mute_btn := _ui_button(pvbox, "Som: ligado", 34, Color(0.88, 0.86, 0.98), Vector2(0, 72), Color(0.2, 0.18, 0.45))
-	mute_btn.pressed.connect(func() -> void:
-		muted = not muted
-		AudioServer.set_bus_mute(0, muted)
-		mute_btn.text = "Som: desligado" if muted else "Som: ligado")
+	ui_sound_btns.append(mute_btn)
+	mute_btn.pressed.connect(func() -> void: _set_muted(not muted))
 	var to_menu := _ui_button(pvbox, "Menu principal", 36, UI_BLUE, Vector2(0, 76))
-	to_menu.pressed.connect(func() -> void:
-		paused = false
-		alive = false
-		started = false
-		pause_btn.visible = false
-		ui_pause_overlay.visible = false
-		menu.visible = true)
+	to_menu.pressed.connect(_pause_to_menu)
 
 func _show_tab(idx: int) -> void:
 	for i in range(ui_tab_pages.size()):
@@ -5891,22 +6206,26 @@ func _refresh_char_cards() -> void:
 		if char_preview == character:
 			ui_char_big_status.text = "Este é o personagem que você está usando."
 			ui_char_big_status.add_theme_color_override("font_color", Color(0.15, 0.62, 0.38))
+			ui_char_equip_btn.disabled = true # r19 C4 nao mente estado
 			ui_char_equip_btn.text = "EQUIPADO"
 			_ui_paint_button(ui_char_equip_btn, Color(0.98, 0.85, 0.45),
 				Color(0.35, 0.28, 0.1), 28)
 		elif unlocked[char_preview]:
 			ui_char_big_status.text = "Você já tem este bloquinho."
 			ui_char_big_status.add_theme_color_override("font_color", Color(0.15, 0.62, 0.38))
+			ui_char_equip_btn.disabled = false
 			ui_char_equip_btn.text = "EQUIPAR"
 			_ui_paint_button(ui_char_equip_btn, UI_GREEN, Color.WHITE, 28)
 		elif bank >= price:
 			ui_char_big_status.text = "Toque para comprar e equipar."
 			ui_char_big_status.add_theme_color_override("font_color", Color(0.45, 0.42, 0.6))
+			ui_char_equip_btn.disabled = false
 			ui_char_equip_btn.text = "COMPRAR · %s" % _ui_num(price)
 			_ui_paint_button(ui_char_equip_btn, UI_ORANGE, Color.WHITE, 28)
 		else:
 			ui_char_big_status.text = "Faltam %s moedas." % _ui_num(price - bank)
 			ui_char_big_status.add_theme_color_override("font_color", Color(0.75, 0.3, 0.35))
+			ui_char_equip_btn.disabled = false
 			ui_char_equip_btn.text = "COMPRAR · %s" % _ui_num(price)
 			_ui_paint_button(ui_char_equip_btn, Color(0.62, 0.58, 0.7), Color.WHITE, 28)
 	for i in range(CHARACTERS.size()):
@@ -5953,13 +6272,65 @@ func _ui_update_chip(kind: String, t: float, max_t: float, fixed_text := "") -> 
 		(chip.bar as ProgressBar).value = clampf(t / max_t, 0.0, 1.0)
 
 func _on_pause_pressed() -> void:
-	paused = not paused
-	pause_btn.text = ">" if paused else "II"
-	ui_pause_overlay.visible = paused
+	if not alive:
+		return
+	if resume_countdown > 0.0: # r19: pausa na contagem cancela e volta
+		resume_countdown = 0.0
+		if ui_countdown_label:
+			ui_countdown_label.visible = false
+		paused = true
+		pause_btn.text = ">"
+		ui_pause_overlay.visible = true
+		_play_sfx("ui_click")
+		return
 	if paused:
+		paused = false
+		ui_pause_overlay.visible = false
+		resume_countdown = 1.2 # r19 C3 contagem congelada
+		if _banner_tween and _banner_tween.is_valid():
+			_banner_tween.play()
+	else:
+		paused = true
+		ui_pause_overlay.visible = true
 		ui_pause_overlay.modulate.a = 0.0
 		var tw := create_tween()
 		tw.tween_property(ui_pause_overlay, "modulate:a", 1.0, 0.18)
+		if music_player:
+			music_player.stream_paused = true
+		if _banner_tween and _banner_tween.is_valid():
+			_banner_tween.pause()
+		_save() # r19 salvar em evento
+	pause_btn.text = ">" if paused else "II"
+	_play_sfx("ui_click")
+
+func _pause_to_menu() -> void:
+	# r19 C3: sair pela pausa banca moedas/recorde sem tela de fim
+	_play_sfx("ui_back")
+	if alive:
+		_prog_on_die()
+	alive = false
+	started = false
+	paused = false
+	resume_countdown = 0.0
+	_banner_queue.clear()
+	if _banner_tween and _banner_tween.is_valid():
+		_banner_tween.kill()
+	_banner_busy = false
+	if ui_banner:
+		ui_banner.visible = false
+	if music_player:
+		music_player.stream_paused = false
+	pause_btn.visible = false
+	ui_pause_overlay.visible = false
+	if ui_hud_root:
+		ui_hud_root.visible = false
+	menu.visible = true
+
+func _notification(what: int) -> void:
+	# r19 C3: auto-pausa ao minimizar/perder foco (nunca despausa sozinho)
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT or what == NOTIFICATION_APPLICATION_PAUSED:
+		if alive and not paused and resume_countdown <= 0.0:
+			_on_pause_pressed()
 
 func _on_revive_pressed() -> void:
 	if revived:
@@ -5970,22 +6341,43 @@ func _on_revive_pressed() -> void:
 	buffer_t = 0.0
 	anim_die_t = 9.0
 	anim_revive_t = 0.0
+	var kept: Array = []
 	for item in items:
-		if item.node.position.z > -26.0 and item.kind in ["barrier", "block", "car", "bus", "tall", "longo", "wall"]:
-			item.node.queue_free()
-			item.passed = true
-	items = items.filter(func(it): return is_instance_valid(it.node) and not it.passed)
+		if item.passed or (item.node.position.z > -26.0 and _is_obstacle_kind(str(item.kind))):
+			_despawn_item(item) # r19 P1-6 libera passed (sem vazar no)
+		else:
+			kept.append(item)
+	items = kept
 	alive = true
 	invuln_t = 2.5
-	speed = clampf(_speed_peak * 0.72, 11.0, 16.5) # r18 revive
+	stumble_cd = 0.0 # r19 P1-6 revive devolve o tropeco
+	player.position.y = 0.0
+	velocity_y = 0.0
+	sliding = 0.0
+	lane = 1
+	spawn_timer = maxf(spawn_timer, 0.8)
+	_banner_queue.clear()
+	if _banner_tween and _banner_tween.is_valid():
+		_banner_tween.kill()
+	_banner_busy = false
+	if ui_banner:
+		ui_banner.visible = false
+	speed = clampf(_speed_peak * 0.78, SPEED_START, 19.0) # r19 revive
+	_speed_peak = speed
+	_speedup_i = 0
+	for at in SPEEDUP_AT:
+		if speed >= at:
+			_speedup_i += 1
 	_combo_reset() # morreu: combo nao atravessa o revive
 	_play_sfx("countdown_go")
 	gameover.visible = false
 	pause_btn.visible = true
 	if ui_hud_root:
 		ui_hud_root.visible = true
-	if not music_player.playing:
-		music_player.play()
+	if music_player:
+		music_player.stream_paused = false
+		if not music_player.playing:
+			music_player.play()
 
 func _on_menu_visibility_changed() -> void:
 	if menu.visible:
@@ -6000,7 +6392,7 @@ func _on_menu_shown() -> void:
 	if player:
 		player.position = Vector3(0, 0, -3.8)
 		player.rotation = Vector3.ZERO
-		player.scale = Vector3.ONE * 1.4
+		player.scale = Vector3.ONE * 1.15 # r19 vitrine menu
 	run_time = 0.0
 	for item in items:
 		item.node.queue_free()
@@ -6100,7 +6492,7 @@ func _build_fx() -> void:
 	fx_layer = CanvasLayer.new()
 	fx_layer.layer = 4
 	add_child(fx_layer)
-	for i in range(18):
+	for i in range(12): # r19 linhas 18->12
 		var line := Line2D.new()
 		line.width = 4.0
 		line.begin_cap_mode = Line2D.LINE_CAP_ROUND
@@ -6112,7 +6504,7 @@ func _build_fx() -> void:
 		fx_layer.add_child(line)
 		speed_line_data.append({
 			node = line,
-			angle = TAU * float(i) / 18.0 + sin(float(i) * 2.7) * 0.12,
+			angle = TAU * float(i) / 12.0 + sin(float(i) * 2.7) * 0.12,
 			phase = fmod(float(i) * 0.37, 1.0),
 			rate = 0.85 + 0.3 * absf(sin(float(i) * 1.9)),
 		})
@@ -6216,8 +6608,8 @@ func _fx_fire(pool: Array, index: int, pos: Vector3, color: Color, ratio := 1.0)
 	e.node.global_position = pos
 	e.node.restart()
 
-func _fx_spark(pos: Vector3) -> void: # moeda
-	_fx_fire(spark_pool, spark_i, pos, Color(1.0, 0.84, 0.2))
+func _fx_spark(pos: Vector3, col: Color = Color(1.0, 0.84, 0.2), ratio := 1.0) -> void:
+	_fx_fire(spark_pool, spark_i, pos, col, ratio) # r19 faisca dosada/colorida
 	spark_i += 1
 
 func _fx_power(pos: Vector3, kind: String) -> void: # poder: explosao + anel + flash leve
@@ -6249,20 +6641,13 @@ func _fx_ghost() -> void:
 	g.node.rotation = Vector3(0, 0, player.rotation.z)
 	g.node.scale = Vector3(1.0, player.scale.y, 1.0)
 	var c: Color = CHARACTERS[character].color
-	g.mat.albedo_color = Color(c.lightened(0.25), 0.20)
+	g.mat.albedo_color = Color(c.lightened(0.25), 0.14) # r19
 	g.node.visible = true
 
-func _fx_slowmo(scale: float, hold: float) -> void:
-	if slowmo_cd > 0.0 or not alive:
-		return
-	Engine.time_scale = scale
-	slowmo_t = hold
-	slowmo_cd = 2.4 # slow-mo raro (06 P0)
-
 func _fx_near_miss() -> void:
-	_fx_slowmo(0.55, 0.16)
-	fov_kick = 5.0
-	Input.vibrate_handheld(25)
+	# r19: NUNCA slow-mo/FOV/vibracao no quase-erro (velocidade sagrada)
+	_run_near_miss += 1
+	_fx_spark(player.position + Vector3(0, 1.0, -0.4), Color(0.75, 0.9, 1.0), 0.5)
 	sfx.slide.pitch_scale = 1.7 # whoosh reaproveitando o slide (reset em _slide)
 	sfx.slide.play()
 
@@ -6280,7 +6665,6 @@ func _fx_time_reset() -> void:
 func _fx_reset_all() -> void: # chamar em _start_run
 	_fx_time_reset()
 	flash_a = 0.0
-	fov_kick = 0.0
 	land_squash = 0.0
 	for g in ghost_pool:
 		g["t"] = 0.0
@@ -6294,14 +6678,13 @@ func _fx_update(real_delta: float) -> void:
 	if flash_a > 0.0:
 		flash_a = move_toward(flash_a, 0.0, real_delta * 1.6)
 		flash_rect.color = Color(flash_color, flash_a)
-	fov_kick = move_toward(fov_kick, 0.0, real_delta * 14.0)
 	land_squash = move_toward(land_squash, 0.0, real_delta * 0.9)
 	if music_player:
 		music_player.pitch_scale = 0.75 + 0.25 * Engine.time_scale
-	# Linhas de velocidade nas bordas (intensidade pela velocidade + empurrao do near-miss)
+	# Linhas de velocidade: SO pela velocidade, perto de 17 m/s, teto 0,85
 	var intensity := 0.0
 	if alive:
-		intensity = maxf(clampf((speed - 15.5) / 5.5, 0.0, 1.0), fov_kick / 8.0) # r18
+		intensity = clampf((speed - 16.8) / 5.0, 0.0, 0.85) # r19
 	if intensity > 0.02:
 		var size := get_viewport().get_visible_rect().size
 		var center := Vector2(size.x * 0.5, size.y * 0.45)
@@ -6328,7 +6711,7 @@ func _fx_update(real_delta: float) -> void:
 	if alive and ghost_timer <= 0.0 and (absf(LANES[lane] - player.position.x) > 0.35
 			or (player.position.y > 0.3 and absf(velocity_y) > 5.0)): # r18: fora do apice
 		_fx_ghost()
-		ghost_timer = 0.045
+		ghost_timer = 0.07 # r19 fantasma dosado
 	for g in ghost_pool:
 		if g.t > 0.0:
 			g["t"] = g.t - real_delta
@@ -6336,7 +6719,7 @@ func _fx_update(real_delta: float) -> void:
 				g.node.visible = false
 			else:
 				var c: Color = g.mat.albedo_color
-				c.a = 0.20 * (g.t / 0.22)
+				c.a = 0.14 * (g.t / 0.22)
 				g.mat.albedo_color = c
 	# Aneis de poder expandindo
 	for r in ring_pool:
@@ -6346,7 +6729,7 @@ func _fx_update(real_delta: float) -> void:
 				r.node.visible = false
 			else:
 				var k: float = 1.0 - r.t / 0.35
-				r.node.scale = Vector3.ONE * lerpf(1.0, 2.6, k)
+				r.node.scale = Vector3.ONE * lerpf(1.0, 2.0, k) # r19 anel menor
 				var c: Color = r.mat.albedo_color
 				c.a = 0.55 * (1.0 - k)
 				r.mat.albedo_color = c
@@ -6354,12 +6737,13 @@ func _fx_update(real_delta: float) -> void:
 	# Poeira continua: leve correndo, presente deslizando, desligada no ar/morto.
 	# Emissor em -z (rodada 12): nunca na frente do rosto.
 	if dust_ref:
-		if not alive or player.position.y > 0.12:
+		if not alive or player.position.y > 0.12 or paused:
 			dust_ref.amount_ratio = 0.0
 		elif sliding > 0.0:
-			dust_ref.amount_ratio = 1.0 # r13: deslize com rastro de verdade
+			dust_ref.amount_ratio = 0.8
 		else:
-			dust_ref.amount_ratio = 0.24 # r13: corrida leve, particula maior compensa
+			dust_ref.amount_ratio = clampf((speed - 13.0) / 16.0, 0.0, 0.7)
+		dust_ref.emitting = dust_ref.amount_ratio > 0.01 # r19 sem emissor fantasma
 
 func _ch_mat(color: Color, outline := false, emission := 0.0) -> StandardMaterial3D:
 	return _mat(color, emission, _CH_OUTLINE if outline else 0.0)
@@ -6491,7 +6875,7 @@ func _build_contact_shadow() -> void:
 	contact_mat.albedo_texture = grad_tex
 	contact_mat.albedo_color = Color(0, 0, 0, 0.62)
 	var quad := QuadMesh.new()
-	quad.size = Vector2(1.5, 1.5)
+	quad.size = Vector2(1.25, 1.25) # r19 contato menor
 	contact_shadow = MeshInstance3D.new()
 	contact_shadow.mesh = quad
 	contact_shadow.material_override = contact_mat
@@ -6513,21 +6897,21 @@ func _update_contact_shadow() -> void:
 	contact_shadow.position.x = player.position.x
 	contact_shadow.position.z = player.position.z + 0.05
 	var h01 := clampf(player.position.y / 1.6, 0.0, 1.0)
-	var s := lerpf(1.0, 0.55, h01) * player.scale.x
+	var s := lerpf(0.9, 0.5, h01) * player.scale.x # r19
 	# quad deitado (rotacao x=-90): escala local Y vira o eixo Z do mundo
 	if sliding > 0.0:
 		contact_shadow.scale = Vector3(s * 0.95, s * 1.3, 1.0)
 	else:
 		contact_shadow.scale = Vector3(s, s, 1.0)
-	contact_mat.albedo_color.a = lerpf(0.62, 0.28, h01)
+	contact_mat.albedo_color.a = lerpf(0.45, 0.2, h01) # r19
 
 func _apply_lugares_environment(e: Environment, sky_mat: ProceduralSkyMaterial,
 		sun: DirectionalLight3D) -> void:
 	sun.light_energy = 1.05
 	sun.directional_shadow_max_distance = 46.0
-	sky_mat.sky_top_color = Color(1.0, 0.56, 0.75)       # ceu rosa vivo (zona doce)
-	sky_mat.sky_horizon_color = Color(1.0, 0.78, 0.87)
-	sky_mat.ground_horizon_color = Color(1.0, 0.78, 0.87)
+	sky_mat.sky_top_color = Color(0.98, 0.62, 0.80)       # r19 ceu rosa pastel (zona doce)
+	sky_mat.sky_horizon_color = Color(1.0, 0.80, 0.88)
+	sky_mat.ground_horizon_color = Color(1.0, 0.80, 0.88)
 	e.ambient_light_energy = 0.38
 	e.fog_enabled = true
 	e.fog_mode = Environment.FOG_MODE_DEPTH
@@ -6537,8 +6921,8 @@ func _apply_lugares_environment(e: Environment, sky_mat: ProceduralSkyMaterial,
 	e.fog_depth_curve = 1.35
 	e.fog_sky_affect = 0.35
 	e.adjustment_brightness = 0.99
-	e.adjustment_contrast = 1.10
-	e.adjustment_saturation = 1.22
+	e.adjustment_contrast = 1.04
+	e.adjustment_saturation = 1.08
 
 # Substitui TODA a logica de camera espalhada no _process.
 # Menu mantem o enquadramento antigo (vitrine do boneco); ao largar, a
@@ -6559,9 +6943,9 @@ func _update_camera(delta: float) -> void:
 		shake = maxf(shake - delta * 1.8, 0.0)
 		pos.y += rng.randf_range(-shake, shake) * 0.35
 	cam.look_at_from_position(pos, look)
-	var speed_t := clampf((speed - 10.5) / 10.5, 0.0, 1.0) # r18
-	var fov_goal := lerpf(66.0, CAM_FOV_BASE + speed_t * (CAM_FOV_MAX - CAM_FOV_BASE),
-		_cam_blend) + fov_kick
+	var speed_t := clampf((_speed_peak - SPEED_START) / (SPEED_TOP - SPEED_START), 0.0, 1.0)
+	var fov_goal := lerpf(CAM_FOV_BASE, CAM_FOV_BASE + speed_t * (CAM_FOV_MAX - CAM_FOV_BASE),
+		_cam_blend) # r19 FOV monotonico pelo pico, nunca estreita correndo
 	cam.fov = lerpf(cam.fov, fov_goal, minf(delta * 2.0, 1.0))
 
 # ---------- 2) malha fundida estendida + bake de obstaculos (B6) ----------
@@ -6614,8 +6998,8 @@ func _merged_mesh(boxes: Array) -> ArrayMesh:
 			var center2: Vector3 = b.p
 			var r: float = b.r
 			var sv: Vector3 = b.sv
-			var seg := 28 if b.get("hi", false) else 10
-			var rings := 14 if b.get("hi", false) else 7
+			var seg := 18 if b.get("hi", false) else 10 # r19
+			var rings := 10 if b.get("hi", false) else 7
 			var base2 := verts.size()
 			for ri in range(rings + 1):
 				var phi := PI * float(ri) / float(rings)
@@ -6634,7 +7018,7 @@ func _merged_mesh(boxes: Array) -> ArrayMesh:
 		elif kind == "cyl":
 			var center3: Vector3 = b.p
 			var basis3 := Basis.from_euler(b.rot)
-			var seg3 := 18
+			var seg3 := 10 if maxf(float(b.rt), float(b.rb)) <= 0.35 else 18 # r19
 			var base3 := verts.size()
 			for si in range(seg3 + 1):
 				var th3 := TAU * float(si) / float(seg3)
@@ -6735,7 +7119,9 @@ func _bake_merged(root: Node3D) -> void:
 		var inst := inst_v as MeshInstance3D
 		if blinker_ids.has(inst.get_instance_id()) and not kept_blinker:
 			kept_blinker = true
-			inst.material_override = _mat(Color(1, 0.62, 0.1), 1.6, 0.0, 0.0)
+			inst.material_override = (_mat(Color(1, 0.62, 0.1), 1.6, 0.0, 0.0)
+				.duplicate() as StandardMaterial3D) # r19 pool: material proprio
+			root.set_meta("blinker", inst)
 			continue
 		var mesh := inst.mesh
 		if mesh == null:
@@ -6793,9 +7179,9 @@ func _bake_merged(root: Node3D) -> void:
 func _obstacle_face(root: Node3D, visual: String) -> void:
 	var det: Array = []
 	var lit: Array = []
-	var w := 1.9
-	var ph := 0.52 # altura da placa; modelos baixos ganham placa menor (r13)
-	var cy := 0.62
+	var w := 1.15 # r19 etapa 1: placa rodape, obstaculo manda
+	var ph := 0.30
+	var cy := 0.30
 	var cz := 0.62
 	match visual:
 		"sign", "awning":
@@ -6856,6 +7242,9 @@ func _obstacle_face(root: Node3D, visual: String) -> void:
 			cz = 0.38
 			w = 1.0
 			ph = 0.28
+	if visual != "sign" and visual != "awning":
+		w *= 0.65 # r19 etapa 1 nos tematicos (etapa 2 so com OK do Reinan)
+		ph *= 0.62
 	_mb(det, Vector3(0, cy, cz), Vector3(w, ph, 0.07), OBSTACLE_NAVY)
 	for i in range(4):
 		var cx := (float(i) - 1.5) * w * 0.25
@@ -6886,17 +7275,16 @@ func _make_slot(index: int, z: float, _kinds: Dictionary) -> Node3D:
 	var farm := world_idx == 4
 	if even:
 		_mb(det, Vector3(0, 0.012, 0), Vector3(8.6, 0.025, SLOT_LEN),
-			Color(0.34, 0.32, 0.62) if farm else Color(0.396, 0.267, 0.204))
+			Color(0.34, 0.32, 0.62) if farm else Color(0.325, 0.205, 0.16)) # r19 banda sutil
 	for side in [-1, 1]:
-		_mb(lit, Vector3(side * 4.12, 0.03, 0), Vector3(0.36, 0.05, SLOT_LEN),
-			Color(0.92, 0.2, 0.28) if farm else Color(1.0, 0.36, 0.62))
-		if farm:
-			_mb(lit, Vector3(side * 4.42, 0.03, 0), Vector3(0.22, 0.05, SLOT_LEN), Color.WHITE)
+		_mb(lit, Vector3(side * 4.10, 0.03, 0), Vector3(0.24, 0.05, SLOT_LEN),
+			Color(0.92, 0.2, 0.28) if farm else Color(0.98, 0.30, 0.58)) # r19 borda fina
+		_mb(lit, Vector3(side * 4.32, 0.03, 0), Vector3(0.16, 0.05, SLOT_LEN), Color.WHITE)
 		_mb(det, Vector3(side * 8.8, 0.005, 0), Vector3(9.0, 0.03, SLOT_LEN),
-			(Color(0.35, 0.85, 0.35) if even else Color(0.55, 0.95, 0.45)) if farm
-			else (Color(0.42, 0.88, 0.66) if even else Color(0.98, 0.6, 0.8)))
+			(Color(0.42, 0.86, 0.42) if even else Color(0.55, 0.93, 0.50)) if farm
+			else (Color(0.72, 0.96, 0.82) if even else Color(0.99, 0.80, 0.90))) # r19 pastel
 	for bx in [-1.1, 1.1]:
-		_mb(lit, Vector3(bx, 0.035, -0.6), Vector3(0.14, 0.04, 2.2), Color(1.0, 0.95, 0.84))
+		_mb(lit, Vector3(bx, 0.035, -0.4), Vector3(0.11, 0.04, 4.6), Color(1.0, 0.96, 0.86)) # r19 traco longo/fino
 	for side in [-1, 1]:
 		if index % 4 == 2:
 			var tx: float = side * 12.6
@@ -7356,9 +7744,9 @@ func _make_farm_props(index: int, z: float) -> Node3D:
 	for side in [-1, 1]:
 		# cerca de madeira ao longo da estrada
 		for dz in [-2.4, 0.0, 2.4]:
-			_mb(det, Vector3(side * 5.3, 0.45, dz), Vector3(0.14, 0.9, 0.14), Color(0.55, 0.38, 0.24))
-		_mb(det, Vector3(side * 5.3, 0.72, 0), Vector3(0.08, 0.12, SLOT_LEN), Color(0.65, 0.46, 0.3))
-		_mb(det, Vector3(side * 5.3, 0.38, 0), Vector3(0.08, 0.12, SLOT_LEN), Color(0.65, 0.46, 0.3))
+			_mb(det, Vector3(side * 4.95, 0.45, dz), Vector3(0.14, 0.9, 0.14), Color(0.55, 0.38, 0.24))
+		_mb(det, Vector3(side * 4.95, 0.72, 0), Vector3(0.08, 0.12, SLOT_LEN), Color(0.65, 0.46, 0.3))
+		_mb(det, Vector3(side * 4.95, 0.38, 0), Vector3(0.08, 0.12, SLOT_LEN), Color(0.65, 0.46, 0.3))
 		var kind := (index + (1 if side > 0 else 0)) % 4
 		if kind == 0:
 			var hx: float = side * 10.4
@@ -7417,37 +7805,45 @@ func _build_farm_background() -> void:
 		blade.reparent(holder)
 	farm_bg.visible = false
 
-func _show_banner(text: String) -> void:
-	if not ui_banner:
+func _show_banner(text: String, color: Color = Color(1.0, 0.85, 0.24), prio: int = 1) -> void:
+	# r19: cor por tipo + fila max 2 [texto, cor, prioridade]
+	if not ui_banner or not alive:
 		return
 	if _banner_busy:
-		if _banner_queue.has(text):
-			return
-		# r18: marco nunca some na fila cheia — entra na frente,
-		# descartando o banner comum mais antigo (sonda r18 pegou).
-		if text.begins_with("MARCO"):
-			if _banner_queue.size() >= 4:
-				_banner_queue.pop_front()
-			_banner_queue.push_front(text)
-		elif _banner_queue.size() < 4:
-			_banner_queue.append(text)
+		if _banner_queue.size() >= 2:
+			var drop := -1
+			for i in range(_banner_queue.size()):
+				if int(_banner_queue[i][2]) < prio:
+					drop = i
+					break
+			if drop < 0:
+				return
+			_banner_queue.remove_at(drop)
+		_banner_queue.append([text, color, prio])
 		return
 	_banner_busy = true
 	ui_banner.text = text
+	ui_banner.add_theme_color_override("font_color", color)
 	ui_banner.visible = true
-	ui_banner.modulate = Color.WHITE
-	ui_banner.pivot_offset = ui_banner.size * 0.5
-	ui_banner.scale = Vector2.ONE * 0.6
-	var tw := create_tween()
-	tw.set_pause_mode(Tween.TWEEN_PAUSE_PROCESS) # r18: fila drena sempre
-	tw.tween_property(ui_banner, "scale", Vector2.ONE, 0.28).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-	tw.tween_interval(1.1)
-	tw.tween_property(ui_banner, "modulate:a", 0.0, 0.4)
-	tw.tween_callback(func() -> void:
+	ui_banner.pivot_offset = Vector2(300, 40)
+	ui_banner.scale = Vector2.ONE * 0.75
+	ui_banner.modulate.a = 1.0
+	if _banner_tween and _banner_tween.is_valid():
+		_banner_tween.kill()
+	_banner_tween = create_tween()
+	_banner_tween.tween_property(ui_banner, "scale", Vector2.ONE, 0.22).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	_banner_tween.tween_interval(0.9)
+	_banner_tween.tween_property(ui_banner, "modulate:a", 0.0, 0.3)
+	_banner_tween.tween_callback(_banner_next)
+
+func _banner_next() -> void:
+	_banner_busy = false
+	if ui_banner:
 		ui_banner.visible = false
-		_banner_busy = false
-		if not _banner_queue.is_empty():
-			_show_banner(str(_banner_queue.pop_front())))
+		ui_banner.modulate.a = 1.0
+	if alive and not _banner_queue.is_empty():
+		var nxt: Array = _banner_queue.pop_front()
+		_show_banner(str(nxt[0]), nxt[1], int(nxt[2]))
 
 const BLOCK_COLORS := [Color(0.95, 0.35, 0.42), Color(0.35, 0.88, 0.45), Color(0.62, 0.45, 0.98),
 	Color(0.3, 0.7, 0.98), Color(0.2, 0.85, 0.8), Color(0.98, 0.5, 0.75)]
@@ -7466,16 +7862,22 @@ func _spawn_block_line(lane_i: int) -> void:
 		_msph(arr, Vector3(-0.3, -0.13, 0.36), 0.09, Color(1, 0.6, 0.7), Vector3(1.1, 0.65, 0.35))
 		_msph(arr, Vector3(0.3, -0.13, 0.36), 0.09, Color(1, 0.6, 0.7), Vector3(1.1, 0.65, 0.35))
 		_block_meshes[col] = _merged_mesh(arr)
+	var bkey := "block_%s" % col
 	for i in range(5):
-		var node := Node3D.new()
+		var node := _pool_get(bkey)
+		if node == null:
+			node = Node3D.new()
+			var inst := MeshInstance3D.new()
+			inst.mesh = _block_meshes[col]
+			inst.material_override = _merged_material(true)
+			inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			node.add_child(inst)
 		node.position = Vector3(LANES[lane_i], 0.85, -66.0 - i * 2.3)
+		node.rotation = Vector3.ZERO
+		node.scale = Vector3.ONE
+		node.visible = true
 		add_child(node)
-		var inst := MeshInstance3D.new()
-		inst.mesh = _block_meshes[col]
-		inst.material_override = _merged_material(true)
-		inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		node.add_child(inst)
-		items.append({node = node, kind = "block_pickup", lane = lane_i, passed = false, col = col})
+		items.append({node = node, kind = "block_pickup", lane = lane_i, passed = false, col = col, visual = bkey})
 
 func _make_wall(num: int) -> Node3D:
 	# Parede numerada original: azulejos brancos + numero grande em selo.
@@ -7489,13 +7891,23 @@ func _make_wall(num: int) -> Node3D:
 	_mb(lit, Vector3(0, 3.42, 0), Vector3(2.3, 0.24, 0.5), Color(0.35, 0.88, 0.62))
 	_merged(node, det, false, 110.0, true)
 	_merged(node, lit, true, 110.0, false)
-	var seal := _cylinder(node, 0.52, 0.52, 0.16, Vector3(0, 1.85, 0.3), Color.WHITE, Vector3(PI * 0.5, 0, 0), 24)
-	seal.material_override = _mat(Color.WHITE, 0.35)
-	_label3d(node, str(num), Vector3(0, 1.85, 0.42), 0.011, Color(0.35, 0.25, 0.75))
+	var seal := _cylinder(node, 0.44, 0.44, 0.16, Vector3(0, 1.85, 0.3), Color.WHITE, Vector3(PI * 0.5, 0, 0), 24)
+	seal.material_override = (_mat(Color(1.0, 0.72, 0.25), 0.35).duplicate()
+		as StandardMaterial3D) # r19 selo ambar proprio (Parede Viva)
+	var num_lab := _label3d(node, str(num), Vector3(0, 1.85, 0.42), 0.0125, Color(0.35, 0.25, 0.75))
 	var check := _label3d(node, "✓", Vector3(0.62, 2.42, 0.42), 0.012, Color(0.15, 0.75, 0.35))
 	check.visible = false
+	var tiles := MeshInstance3D.new() # r19 azulejos acesos: +1 draw fundido
+	tiles.material_override = _merged_material(true)
+	tiles.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	tiles.visible = false
+	node.add_child(tiles)
 	node.set_meta("wall_num", num)
 	node.set_meta("wall_check", check)
+	node.set_meta("wall_seal", seal)
+	node.set_meta("wall_num_lab", num_lab)
+	node.set_meta("wall_tiles", tiles)
+	node.set_meta("wall_lit", -1)
 	return node
 
 func _make_monster() -> Node3D:
@@ -7522,12 +7934,15 @@ func _build_worlds_page(content: Control) -> void:
 	for w in worlds:
 		var wi: int = w[0]
 		var b := _ui_button(page, str(w[1]), 28, w[2], Vector2(0, 52))
+		ui_world_btns[wi] = b
+		ui_world_colors[wi] = w[2]
 		b.pressed.connect(func() -> void:
 			world_idx = wi
 			scenario = wi
 			_apply_scenario(wi)
 			_play_sfx("ui_click")
-			_show_banner(str(w[1]).to_upper()))
+			_refresh_world_buttons()
+			_save()) # r19 C4 mundo salvo, sem banner invisivel
 
 func _build_magnet_rings() -> void:
 	for i in range(2):
@@ -7551,12 +7966,344 @@ func _build_magnet_rings() -> void:
 		magnet_rings.append(ring)
 
 func _coin_fly() -> void:
+	# r19 A8: pool fixo de 3 pontinhos, sem criar no por moeda
 	if not ui_hud_root or coins % 2 != 0:
 		return
-	var dot := _ui_coin_dot(ui_hud_root, 34)
+	if _coin_dot_pool.is_empty():
+		for i in range(3):
+			var d := _ui_coin_dot(ui_hud_root, 34)
+			d.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			d.visible = false
+			_coin_dot_pool.append(d)
+	var dot: Control = null
+	for d in _coin_dot_pool:
+		if not d.visible:
+			dot = d
+			break
+	if dot == null:
+		return
 	dot.position = Vector2(343, 760)
-	dot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	dot.scale = Vector2.ONE
+	dot.visible = true
 	var tw := create_tween().set_parallel(true)
 	tw.tween_property(dot, "position", Vector2(60, 30), 0.55).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
 	tw.tween_property(dot, "scale", Vector2.ONE * 0.55, 0.55)
-	tw.chain().tween_callback(dot.queue_free)
+	tw.chain().tween_callback(func() -> void: dot.visible = false)
+
+# ---------- rodada 19: pool / config / pausa / tutorial / tier 2 ----------
+
+func _haptic(ms: int) -> void:
+	if vibrate_on:
+		Input.vibrate_handheld(mini(ms, 120))
+
+func _set_muted(v: bool, save := true) -> void:
+	muted = v
+	AudioServer.set_bus_mute(0, muted)
+	_refresh_config_buttons()
+	if save:
+		_save()
+
+func _refresh_config_buttons() -> void:
+	for b in ui_sound_btns:
+		if is_instance_valid(b):
+			(b as Button).text = "Som: desligado" if muted else "Som: ligado"
+	if ui_vibrate_btn:
+		ui_vibrate_btn.text = "Vibração: ligada" if vibrate_on else "Vibração: desligada"
+
+func _refresh_world_buttons() -> void:
+	for wi in ui_world_btns.keys():
+		var b: Button = ui_world_btns[wi]
+		if not is_instance_valid(b):
+			continue
+		var names := {3: "Mundo Doce", 4: "Fazenda Verde", 0: "Cidade Dia",
+			1: "Pôr-do-sol", 2: "Noite Estrelada"}
+		var active: bool = int(wi) == world_idx
+		b.text = ("✓ " if active else "") + str(names.get(int(wi), "Mundo"))
+		_ui_paint_button(b, ui_world_colors.get(wi, UI_LAVENDER), Color.WHITE, 24,
+			Color(1, 1, 1, 0.95) if active else Color(1, 1, 1, 0.25),
+			5 if active else 2)
+
+func _is_obstacle_kind(kind: String) -> bool:
+	return kind == "barrier" or kind == "block" or kind == "car" or kind == "bus" \
+		or kind == "tall" or kind == "longo" or kind == "wall"
+
+func _row_cleared(item: Dictionary, allow_near_miss: bool) -> void:
+	# r19 P0-4: fileira limpa premia 1x, venha de desvio, pulo ou deslize.
+	var rid: int = int(item.get("row_id", -1))
+	if rid < 0 or _nm_rows.has(rid):
+		return
+	_nm_rows[rid] = true
+	_combo_add_streak(1)
+	score += 5.0 * float(combo_mult)
+	_run_bonus += 5 * combo_mult
+	if allow_near_miss and absf(LANES[item.lane] - player.position.x) < 2.6 \
+			and item.lane != lane:
+		score += 20.0 * float(combo_mult)
+		_run_bonus += 20 * combo_mult
+		_combo_feed(COMBO_FEED_NEAR_MISS)
+		_prog_event("near_miss")
+		_fx_near_miss()
+		_play_sfx("near_miss")
+
+func _pool_get(key: String) -> Node3D:
+	var arr: Array = _item_pool.get(key, [])
+	while not arr.is_empty():
+		var n: Variant = arr.pop_back()
+		if is_instance_valid(n):
+			_item_pool[key] = arr
+			return n
+	_item_pool[key] = arr
+	return null
+
+func _pool_put(key: String, node: Node3D) -> void:
+	if is_instance_valid(node) and node.get_parent():
+		node.get_parent().remove_child(node)
+	if key == "" or key == "parede" or not is_instance_valid(node):
+		if is_instance_valid(node):
+			node.queue_free()
+		return
+	node.visible = false
+	var arr: Array = _item_pool.get(key, [])
+	if arr.size() >= POOL_CAP:
+		node.queue_free()
+		return
+	arr.append(node)
+	_item_pool[key] = arr
+
+func _remove_blinker(inst: Variant) -> void:
+	if inst == null:
+		return
+	for i in range(_blinkers.size() - 1, -1, -1):
+		if _blinkers[i].node == inst:
+			_blinkers.remove_at(i)
+
+func _despawn_item(item: Dictionary) -> void:
+	var node: Variant = item.get("node")
+	if item.has("blinker"):
+		_remove_blinker(item.blinker)
+	elif is_instance_valid(node) and (node as Node).has_meta("blinker"):
+		_remove_blinker((node as Node).get_meta("blinker"))
+	if is_instance_valid(node):
+		_pool_put(str(item.get("visual", "")), node)
+
+func _prewarm_one() -> void:
+	# r19: 1 visual/frame no menu; aquece geometria/material (shader so no
+	# primeiro desenho real — limite honesto registrado na integracao).
+	var visual: String = _prewarm.pop_front()
+	var node := _make_obstacle(visual)
+	_obstacle_face(node, visual)
+	_bake_merged(node)
+	if node.has_meta("blinker"):
+		_remove_blinker(node.get_meta("blinker"))
+	_pool_put(visual, node)
+
+func _update_wall_visual(item: Dictionary) -> void:
+	# r19 Parede Viva: azulejos acendem por blocks/need, so quando muda.
+	var node: Node3D = item.node
+	if not node.has_meta("wall_tiles"):
+		return
+	var need := maxi(int(node.get_meta("wall_num", 3)), 1)
+	var lit := clampi(roundi(float(blocks) / float(need) * 12.0), 0, 12)
+	var ready := blocks >= need
+	if node.has_meta("wall_check"):
+		(node.get_meta("wall_check") as Node3D).visible = ready
+	if int(node.get_meta("wall_lit", -1)) != lit:
+		node.set_meta("wall_lit", lit)
+		var tiles := node.get_meta("wall_tiles") as MeshInstance3D
+		if lit <= 0:
+			tiles.visible = false
+		else:
+			var arr: Array = []
+			for i in range(lit):
+				var ix := i % 3
+				var iy := i / 3
+				_mb(arr, Vector3(-0.72 + ix * 0.72, 0.45 + iy * 0.72, 0.23),
+					Vector3(0.6, 0.6, 0.05), Color(0.45, 0.95, 0.7))
+			tiles.mesh = _merged_mesh(arr)
+			tiles.visible = true
+		var seal := node.get_meta("wall_seal") as MeshInstance3D
+		if seal and seal.material_override is StandardMaterial3D:
+			(seal.material_override as StandardMaterial3D).albedo_color = \
+				Color(0.45, 0.95, 0.7) if ready else Color(1.0, 0.72, 0.25)
+	if ready and node.position.z > -40.0 and node.has_meta("wall_num_lab"):
+		var s := 1.0 + sin(anim_t * 6.0) * 0.08
+		(node.get_meta("wall_num_lab") as Node3D).scale = Vector3.ONE * s
+		(node.get_meta("wall_seal") as Node3D).scale = Vector3.ONE * s
+
+func _wall_hud_text() -> String:
+	# r19 ideia 2: aviso na pilula de bloquinhos (parede real primeiro).
+	var best_z := -1.0
+	var need := _wall_need
+	for item in items:
+		if item.kind == "wall" and not item.passed:
+			var d := -float(item.node.position.z)
+			if d > 0.0 and (best_z < 0.0 or d < best_z):
+				best_z = d
+				need = int(item.node.get_meta("wall_num", _wall_need))
+	if best_z < 0.0:
+		best_z = _wall_next_at - distance
+	if best_z > 250.0 or best_z <= 0.0:
+		return ""
+	if blocks >= need:
+		return "Parede %d · pronto!" % need
+	return "Parede %d · faltam %d" % [need, need - blocks]
+
+func _update_record_line() -> void:
+	# r19 N1: faixa do recorde no chao a <250 m + pilula a <150 m.
+	var left := float(best) - distance
+	if not alive or best <= 0 or left <= 0.0 or left >= 250.0:
+		if _record_line:
+			_record_line.visible = false
+		if ui_record_near_pill:
+			ui_record_near_pill.visible = false
+		_record_near_key = -1
+		return
+	if _record_line == null:
+		_record_line = Node3D.new()
+		var det: Array = []
+		for i in range(8):
+			_mb(det, Vector3(-3.5 + i * 1.0, 0.04, 0), Vector3(1.0, 0.03, 0.55),
+				Color(0.98, 0.6, 0.8) if i % 2 == 0 else Color.WHITE)
+		_merged(_record_line, det, true, 260.0, false)
+		var posts: Array = []
+		for side in [-1, 1]:
+			_mb(posts, Vector3(side * 4.3, 0.45, 0), Vector3(0.42, 0.9, 0.42),
+				Color(0.98, 0.6, 0.8))
+			_mb(posts, Vector3(side * 4.3, 1.05, 0), Vector3(0.55, 0.3, 0.1),
+				Color(1.0, 0.85, 0.3))
+		_merged(_record_line, posts, false, 260.0, false)
+		add_child(_record_line)
+	_record_line.visible = true
+	_record_line.position = Vector3(0, 0, -left)
+	if ui_record_near_pill:
+		var show := left < 150.0
+		ui_record_near_pill.visible = show
+		if show:
+			var k := int(ceil(left))
+			if k != _record_near_key:
+				_record_near_key = k
+				ui_record_near_label.text = "Recorde em %s m" % _ui_num(k)
+
+func _skip_tutorial() -> void:
+	_tutorial_active = false
+	tutorial_done_saved = true
+	if ui_skip_tutorial_btn:
+		ui_skip_tutorial_btn.visible = false
+	_play_sfx("ui_click")
+	_save()
+
+func _update_tutorial_hint() -> void:
+	if not ui_hint_pill:
+		return
+	if not (started and alive):
+		ui_hint_pill.visible = false
+		return
+	if _tutorial_active:
+		var txt := ""
+		if distance < 55.0:
+			txt = "Deslize para os lados: trocar de pista"
+		elif distance < 120.0:
+			txt = "Deslize para cima: pular"
+		elif distance < 190.0:
+			txt = "Deslize para baixo: deslizar"
+		elif distance < 280.0:
+			txt = "Pegue moedas e bloquinhos coloridos"
+		else:
+			_tutorial_active = false
+			tutorial_done_saved = true
+			if ui_skip_tutorial_btn:
+				ui_skip_tutorial_btn.visible = false
+			_save()
+		if txt != "":
+			if ui_hint_label and ui_hint_label.text != txt:
+				ui_hint_label.text = txt
+			ui_hint_pill.visible = true
+			ui_hint_pill.modulate = Color.WHITE
+			return
+	if ui_hint_label:
+		ui_hint_label.text = "Deslize para trocar de pista, pular e deslizar"
+	ui_hint_pill.visible = distance < 30.0 and tutorial_done_saved
+	if ui_hint_pill.visible:
+		ui_hint_pill.modulate = Color(1, 1, 1,
+			clampf(1.0 - (distance - 14.0) / 16.0, 0.0, 1.0))
+
+func _fill_death_feedback() -> void:
+	# r19 ideias 5+15: causa + gesto, resumo de uma linha, quase-la.
+	if ui_death_cause_label:
+		var cause := ""
+		match last_hit_kind:
+			"barrier":
+				cause = "Quase! Barreira baixa — deslize para cima para pular."
+			"block":
+				cause = "Quase! Placa alta — deslize para baixo para deslizar."
+			"wall":
+				cause = "Quase! Parede numerada — junte os bloquinhos ou desvie."
+			"car", "bus", "longo", "tall":
+				cause = "Quase! Obstáculo alto — troque de faixa."
+		ui_death_cause_label.text = cause
+		ui_death_cause_label.visible = cause != ""
+	if ui_run_summary_label:
+		var parts: Array[String] = []
+		if _run_walls > 0:
+			parts.append("Paredes quebradas: %d" % _run_walls)
+		if _run_best_combo > 1:
+			parts.append("Melhor combo: x%d" % _run_best_combo)
+		if _run_near_miss > 0:
+			parts.append("Quase-erros: %d" % _run_near_miss)
+		var mdef := _prog_mission_def()
+		var mleft := float(int(mdef.target)) - prog_mission_progress
+		if mleft > 0.0 and mleft <= float(int(mdef.target)) * 0.2:
+			parts.append("Missão quase lá: faltam %d" % int(ceil(mleft)))
+		elif not prog_daily_done and prog_daily_target > 0:
+			var dleft := float(prog_daily_target) - prog_daily_progress
+			if dleft > 0.0 and dleft <= float(prog_daily_target) * 0.2:
+				parts.append("Desafio diário quase lá: faltam %d" % int(ceil(dleft)))
+		ui_run_summary_label.text = " · ".join(parts)
+		ui_run_summary_label.visible = not parts.is_empty()
+
+func _on_back_pressed() -> void:
+	# r19 C3: Voltar do Android pausa na corrida, volta de tela nos menus.
+	if alive:
+		_on_pause_pressed()
+	elif char_screen and char_screen.visible:
+		_play_sfx("ui_back")
+		char_screen.visible = false
+		menu.visible = true
+	elif gameover and gameover.visible:
+		_play_sfx("ui_back")
+		gameover.visible = false
+		started = false
+		menu.visible = true
+	elif menu and menu.visible:
+		_play_sfx("ui_back")
+		_show_tab(0)
+
+func _apply_safe_area() -> void:
+	# r19 C5: notch/barra de gestos -> offsets (idempotente, com tetos).
+	var win := DisplayServer.window_get_size()
+	var safe := DisplayServer.get_display_safe_area()
+	var vp := get_viewport().get_visible_rect().size
+	if win.x <= 0 or win.y <= 0 or vp.x <= 0.0:
+		return
+	var kx := vp.x / float(win.x)
+	var ky := vp.y / float(win.y)
+	_safe_left = clampf(float(safe.position.x) * kx, 0.0, 32.0)
+	_safe_top = clampf(float(safe.position.y) * ky, 0.0, 64.0)
+	_safe_right = clampf(float(win.x - safe.end.x) * kx, 0.0, 32.0)
+	_safe_bottom = clampf(float(win.y - safe.end.y) * ky, 0.0, 48.0)
+	if ui_hud_root:
+		ui_hud_root.offset_left = _safe_left
+		ui_hud_root.offset_top = _safe_top
+		ui_hud_root.offset_right = -_safe_right
+		ui_hud_root.offset_bottom = -_safe_bottom
+	if pause_btn:
+		pause_btn.offset_top = 16.0 + _safe_top
+		pause_btn.offset_bottom = 88.0 + _safe_top
+		pause_btn.offset_right = -20.0 - _safe_right
+		pause_btn.offset_left = -92.0 - _safe_right
+	if ui_top_margin:
+		ui_top_margin.add_theme_constant_override("margin_top", int(16.0 + _safe_top))
+		ui_top_margin.add_theme_constant_override("margin_left", int(24.0 + _safe_left))
+		ui_top_margin.add_theme_constant_override("margin_right", int(24.0 + _safe_right))
+	if ui_sheet:
+		ui_sheet.add_theme_constant_override("margin_bottom", int(_safe_bottom))
