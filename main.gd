@@ -223,10 +223,10 @@ var _pattern_queue: Array = []        # fileiras ja planejadas (Dictionary)
 const DEBUT_ORDER := ["bolo", "cerca", "pirulito", "vaquinha", "colmeia",
 	"varal", "marshmallow", "melancia", "torre", "trator", "espantalho",
 	"porquinho"]
-const DEBUT_AT := {"bolo": 160.0, "cerca": 300.0, "pirulito": 680.0,
-	"vaquinha": 850.0, "colmeia": 1050.0, "varal": 1300.0,
-	"marshmallow": 1450.0, "melancia": 1750.0, "torre": 2200.0,
-	"trator": 2600.0, "espantalho": 3200.0, "porquinho": 3800.0}
+const DEBUT_AT := {"bolo": 160.0, "cerca": 300.0, "pirulito": 620.0,
+	"vaquinha": 800.0, "colmeia": 950.0, "varal": 1150.0,
+	"marshmallow": 1350.0, "melancia": 1550.0, "torre": 1850.0,
+	"trator": 2150.0, "espantalho": 2500.0, "porquinho": 2900.0} # r18 comprimido
 const DEBUT_ACTION := {"bolo": "jump", "cerca": "jump",
 	"pirulito": "slide", "vaquinha": "lane", "colmeia": "slide",
 	"varal": "slide", "marshmallow": "slide", "melancia": "jump",
@@ -302,10 +302,10 @@ var sun_ref: DirectionalLight3D
 
 # A7: segmentos proporcionais ao tamanho na tela.
 # tier 0 = massa grande (cabeca/cabelo/tronco), 1 = membro, 2 = peca pequena.
-const _CH_SPHERE_SEG := [[20, 14], [14, 10], [10, 7]] # [radial, rings]
-const _CH_CAPSULE_SEG := [[16, 6], [12, 4], [10, 3]] # [radial, rings]
+const _CH_SPHERE_SEG := [[14, 10], [12, 8], [10, 7]] # r18 perf # [radial, rings]
+const _CH_CAPSULE_SEG := [[12, 4], [10, 3], [8, 3]] # r18 perf # [radial, rings]
 const _CH_CONE_SEG := [14, 12, 10] # radial
-const _CH_TORUS_SEG := [[24, 8], [20, 8], [16, 6]] # [rings, ring_segments]
+const _CH_TORUS_SEG := [[18, 6], [16, 6], [14, 5]] # r18 perf # [rings, ring_segments]
 const _CH_OUTLINE := 0.02 # A2: grow menor que os 0,024 atuais
 
 # Material do personagem: outline SO se pedido (A2). Reusa o cache _mat
@@ -394,9 +394,9 @@ const SLIDE_TIME := 0.55 ## C2: era 0.7 embutido no _slide
 const LANE_ROLL_MAX := 0.42 ## C3: era clamp 0.3 embutido no _animate_player
 const LANE_YAW_MAX := 0.45 ## C3: era clamp 0.4
 const CAM_FOLLOW_X := 0.40 ## C3: era 0.5 embutido no _process
-const RUN_RATE_BASE := 8.6 ## C4: rad/s a speed=15 (= 3,57 passos/s)
-const RUN_RATE_PER_SPEED := 0.24 ## C4: crescimento por un/s acima de 15
-const RUN_RATE_MAX := 14.45 ## C4: teto rad/s (= 4,60 passos/s; era 17,08)
+const RUN_RATE_BASE := 10.52 # r18: 3,35 passos/s ## C4: rad/s a speed=15 (= 3,57 passos/s)
+const RUN_RATE_PER_SPEED := 0.346 ## C4: crescimento por un/s acima de 15
+const RUN_RATE_MAX := 14.29 # r18: 4,55 passos/s ## C4: teto rad/s (= 4,60 passos/s; era 17,08)
 const LAND_SQUASH := 0.13 ## C5: era 0.2 no rig + 0.16 no player (duplo!)
 const AIR_STRETCH_MAX := 0.06 ## C5: era 0.09
 const SECONDARY_AMP := 0.70 ## C7: amplitude do secundário −30%
@@ -470,7 +470,7 @@ func _ready() -> void:
 	add_child(music_player)
 	_build_fx()
 	dust_ref = GPUParticles3D.new()
-	dust_ref.amount = 84
+	dust_ref.amount = 36
 	dust_ref.lifetime = 0.70 # r13: rastro do deslize precisa durar p/ ser visto
 	dust_ref.local_coords = false # rastro fica no mundo, nao segue o corpo
 	dust_ref.visibility_aabb = AABB(Vector3(-3, -1, -3), Vector3(6, 3, 6))
@@ -499,6 +499,8 @@ func _ready() -> void:
 	var dust_mesh := SphereMesh.new()
 	dust_mesh.radius = 0.075
 	dust_mesh.height = 0.15 # r13: puff legivel sem virar espuma
+	dust_mesh.radial_segments = 8 # r18 perf: era padrao 64x32 = 4224 tris/particula
+	dust_mesh.rings = 6
 	var dust_mat := StandardMaterial3D.new()
 	dust_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	dust_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
@@ -560,7 +562,7 @@ func _box(parent: Node3D, size: Vector3, pos: Vector3, color: Color, emission :=
 	inst.mesh = mesh
 	inst.material_override = _mat(color, emission)
 	inst.position = pos
-	inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF # r18 perf
 	parent.add_child(inst)
 	return inst
 
@@ -568,14 +570,14 @@ func _sphere(parent: Node3D, radius: float, pos: Vector3, color: Color, scale_v 
 	var mesh := SphereMesh.new()
 	mesh.radius = radius
 	mesh.height = radius * 2.0
-	mesh.radial_segments = 24
-	mesh.rings = 16
+	mesh.radial_segments = 12 # r18 perf
+	mesh.rings = 8
 	var inst := MeshInstance3D.new()
 	inst.mesh = mesh
 	inst.material_override = _mat(color)
 	inst.position = pos
 	inst.scale = scale_v
-	inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF # r18 perf
 	parent.add_child(inst)
 	return inst
 
@@ -583,12 +585,12 @@ func _capsule(parent: Node3D, radius: float, height: float, pos: Vector3, color:
 	var mesh := CapsuleMesh.new()
 	mesh.radius = radius
 	mesh.height = height
-	mesh.radial_segments = 20
+	mesh.radial_segments = 12 # r18 perf
 	var inst := MeshInstance3D.new()
 	inst.mesh = mesh
 	inst.material_override = _mat(color)
 	inst.position = pos
-	inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF # r18 perf
 	parent.add_child(inst)
 	return inst
 
@@ -689,15 +691,15 @@ func _build_environment() -> void:
 	sun.light_specular = 0.55
 	sun.shadow_enabled = true
 	sun.shadow_opacity = 0.85
-	sun.shadow_blur = 1.3
+	sun.shadow_blur = 1.0 # r18 perf
 	sun.shadow_bias = 0.06
 	sun.shadow_normal_bias = 0.9
-	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
+	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL # r18 perf: 1 split
 	sun.directional_shadow_split_1 = 0.06
 	sun.directional_shadow_split_2 = 0.16
 	sun.directional_shadow_split_3 = 0.38
-	sun.directional_shadow_blend_splits = true
-	sun.directional_shadow_max_distance = 62.0
+	sun.directional_shadow_blend_splits = false
+	sun.directional_shadow_max_distance = 45.0
 	sun.directional_shadow_fade_start = 0.82
 	add_child(sun)
 	sun_ref = sun
@@ -744,7 +746,7 @@ func _build_environment() -> void:
 	e.adjustment_contrast = 1.07
 	e.adjustment_saturation = 1.16
 	# Glow contido: so emissivos florescem (Compatibility = glow simplificado/LDR)
-	e.glow_enabled = true
+	e.glow_enabled = false # r18 perf A15
 	e.glow_blend_mode = Environment.GLOW_BLEND_MODE_SCREEN
 	e.set("glow_levels/1", 0.25) # nao existe e.glow_levels[...] no 4.8
 	e.set("glow_levels/2", 0.5)
@@ -760,15 +762,15 @@ func _build_environment() -> void:
 	env.environment = e
 	env_ref = e
 	add_child(env)
-	_build_vignette()
+	# r18 perf: vinheta (shader tela cheia) desligada
 	cam = Camera3D.new()
 	add_child(cam)
 	cam.look_at_from_position(CAM_MENU_POS, CAM_MENU_TARGET)
 	cam.fov = CAM_FOV_BASE
-	cam.far = 420.0
+	cam.far = 220.0 # r18 perf
 	_build_background()
 	var petals := GPUParticles3D.new()
-	petals.amount = 70
+	petals.amount = 28
 	petals.lifetime = 6.0
 	petals.position = Vector3(0, 9, -25)
 	var pm := ParticleProcessMaterial.new()
@@ -865,8 +867,8 @@ func _make_candy_props(index: int, z: float) -> Node3D:
 			_msph(det, Vector3(side * 6.1, 0.62, 0), 0.78, c.lightened(0.12), Vector3(1.15, 0.78, 1.15))
 			_msph(det, Vector3(side * 5.4, 0.95, 0.5), 0.5, c.lightened(0.3), Vector3(1.1, 0.75, 1.1))
 			_msph(lit, Vector3(side * 6.1, 1.28, 0), 0.2, Color(1.0, 0.45, 0.6))
-	_merged(root, det, false, 110.0, true)
-	_merged(root, lit, true, 110.0, false)
+	_merged(root, det, false, 85.0, true) # r18 perf
+	_merged(root, lit, true, 85.0, false)
 	return root
 
 func _make_building(side: int, z: float, color: Color) -> Node3D:
@@ -1081,8 +1083,8 @@ func _make_building(side: int, z: float, color: Color) -> Node3D:
 				Color(0.35, 0.38, 0.42))
 		_cylinder(root, 0.16, 0.2, 0.9, Vector3(w * 0.3, h + 0.8, -1.8),
 			Color(0.6, 0.62, 0.66), Vector3.ZERO, 10, 0.0, false)
-	_merged(root, det, false, 115.0)
-	_merged(root, lit, true, 115.0)
+	_merged(root, det, false, 85.0) # r18 perf
+	_merged(root, lit, true, 85.0)
 	return root
 
 func _make_tree(side: int, z: float) -> Node3D:
@@ -1260,9 +1262,9 @@ func _rounded_box_mesh(size: Vector3, r: float) -> ArrayMesh:
 		return _mesh_cache[key]
 	var src := BoxMesh.new()
 	src.size = size
-	src.subdivide_width = 10
-	src.subdivide_height = 12
-	src.subdivide_depth = 9
+	src.subdivide_width = 4 # r18 perf
+	src.subdivide_height = 5
+	src.subdivide_depth = 4
 	var arrays := src.get_mesh_arrays()
 	var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
 	var normals := PackedVector3Array()
@@ -2008,7 +2010,7 @@ func _spawn_row() -> void:
 	var react := maxf(float(row.react), _transition_react(row, nxt))
 	# Tempo de reacao generoso no comeco (x1,5), normalizando com a distancia.
 	react *= lerpf(1.5, 1.0, clampf(distance / 1100.0, 0.0, 1.0))
-	var base_gap := float(row.gap) * lerpf(1.12, 0.85, clampf(distance / 1600.0, 0.0, 1.0))
+	var base_gap := float(row.gap) * lerpf(1.12, 0.80, clampf(distance / 1600.0, 0.0, 1.0))
 	_next_spawn_gap = maxf(base_gap, speed * react)
 	if has_bus:
 		_next_spawn_gap = maxf(_next_spawn_gap, 11.5 + speed * 0.7)
@@ -2073,7 +2075,7 @@ func _animate_player(delta: float) -> void:
 	var ab := anim_air_blend
 	var sb := anim_slide_blend
 	var fall_b := clampf(-velocity_y / 12.0, 0.0, 1.0)
-	var speed_b := clampf((speed - 10.5) / 19.5, 0.0, 1.0)
+	var speed_b := clampf((speed - 10.5) / 10.5, 0.0, 1.0) # r18
 	# C3: troca de faixa — roll até 0,42 rad (24°), yaw até 0,45, ambos
 	# suavizados p/ não dar snap no swipe. lane_b alimenta o braço externo.
 	var lane_dx: float = LANES[lane] - player.position.x
@@ -2122,23 +2124,26 @@ func _animate_player(delta: float) -> void:
 	rig.scale = Vector3.ONE
 	rig.rotation = Vector3(0, PI, 0) # rosto p/ camera
 	player.rotation.x = 0.0
-	player.rotation.z = anim_roll * 0.35 + st_b * 0.12
+	player.rotation.z = anim_roll * 0.35 - st_b * 0.12 # r18: sinal soma com roll do corpo (rig PI)
 	# Pezinhos alternados; no ar recolhem; deslizando vao p/ frente
 	for side in [-1, 1]:
 		var ph := p + (0.0 if side < 0 else PI)
 		var foot := _bp("foot%d" % side)
-		var lift := maxf(sin(ph), 0.0) * 0.17 * rb * (1.0 - ab) * (1.0 - sb)
-		foot.position = Vector3(side * (0.23 + sb * 0.10), # pes abrem no deslize p/ nao cobrir boca/bochecha (integracao r12)
-			0.1 + lift + ab * 0.16 - sb * 0.02,
-			sin(ph) * 0.2 * rb * (1.0 - ab) - sb * 0.42 - ab * 0.08)
-		foot.rotation.x = -cos(ph) * 0.55 * rb * (1.0 - ab) + sb * 0.5 + ab * 0.4 # r17: sem tesoura no pulo
+		var lift := maxf(sin(ph), 0.0) * 0.17 * rb * (1.0 - ab) * (1.0 - sb) * (1.0 - st_b * 0.65)
+		foot.position = Vector3(side * (0.23 + sb * 0.10 + ab * 0.06),
+			0.1 + lift + ab * 0.10 - sb * 0.02,
+			sin(ph) * 0.2 * rb * (1.0 - ab) * (1.0 - st_b * 0.65) - sb * 0.42 - ab * 0.18 + st_b * (1.0 - ab) * (1.0 - sb) * (-0.24 if side > 0 else 0.16))
+		foot.rotation.x = -cos(ph) * 0.55 * rb * (1.0 - ab) + sb * 0.5 - ab * 0.18 # r18: ponta p/ baixo no pulo
 		# Bracinhos em oposicao; no ar abrem p/ cima; deslize p/ tras
 		var arm := _bp("arm%d" % side)
 		var swing := -sin(ph) * 0.75 * rb
-		var arm_x := lerpf(swing, lerpf(2.4, 1.7, fall_b), ab)
+		var arm_x := lerpf(swing, lerpf(3.02, 2.38, fall_b), ab) # r18: V p/ cima, sem T
 		arm_x = lerpf(arm_x, -1.05, sb)
-		arm_x = lerpf(arm_x, 2.6 if side < 0 else -1.3, st_b)
-		var arm_z: float = side * (0.38 + ab * 0.55 + sb * 0.4 + st_b * 0.5)
+		arm_x = lerpf(arm_x, 3.05 if side > 0 else -1.25, st_b) # r18: assimetria visivel
+		var arm_z_mag := lerpf(0.38, lerpf(0.62, 0.86, fall_b), ab)
+		arm_z_mag = lerpf(arm_z_mag, 0.78, sb)
+		arm_z_mag = lerpf(arm_z_mag, 0.42 if side > 0 else 0.85, st_b)
+		var arm_z: float = side * arm_z_mag
 		if lane_dir != 0:
 			var lane_arm := anim_lane_b * (1.0 - ab * 0.5) * (1.0 - sb) * (1.0 - st_b)
 			arm_z += side * (0.4 if side == -lane_dir else -0.15) * lane_arm
@@ -2228,9 +2233,10 @@ func _animate_player(delta: float) -> void:
 	if shield_bubble:
 		shield_bubble.visible = shield or invuln_t > 0.0
 		if shield_bubble.visible:
-			shield_bubble.global_position = player.position + Vector3(0, 1.05, 0)
+			shield_bubble.global_position = player.position + Vector3(0, 0.92, 0)
 			var bs := 1.0 + sin(anim_t * 6.0) * 0.04
 			shield_bubble.scale = Vector3.ONE * bs
+			(shield_bubble.material_override as StandardMaterial3D).albedo_color.a = 0.15 if shield else 0.10
 
 func _process(delta: float) -> void:
 	delta = minf(delta, 1.0 / 30.0) # clamp anti-tunelamento em FPS baixo
@@ -2294,7 +2300,16 @@ func _process(delta: float) -> void:
 		_animate_player(delta)
 		_update_camera(delta)
 		return
-	speed = minf(speed + delta * (0.045 + clampf(distance / 3000.0, 0.0, 1.0) * 0.035), 24.0) # rampa honesta: teto ~3000m
+	# r18 velocidade padrao Subway: 10,5 -> 21,0 (2x) em ~201s, aceleracao
+	# decrescente por faixa; catch-up x2 pos-tropeco/revive.
+	var accel := 0.0
+	for band in [[13.0, 0.070], [16.0, 0.060], [18.5, 0.052], [20.0, 0.042], [21.0, 0.032]]:
+		if speed < band[0]:
+			accel = band[1]
+			break
+	if speed < _speed_peak - 0.3:
+		accel = minf(accel * 2.0, 0.14)
+	speed = minf(speed + accel * delta, 21.0)
 	distance += speed * delta
 	score += speed * delta * (2.0 if multi_t > 0.0 else 1.0) # 1pt/m; combo so em bonus
 	magnet_t = maxf(magnet_t - delta, 0.0)
@@ -2308,11 +2323,10 @@ func _process(delta: float) -> void:
 		input_buffer = ""
 	player.visible = true # bolha de invulneravel em vez de piscar sumindo
 	# SPEED UP avisado nos marcos (comportamento medido nos videos)
-	var speedup_marks := [550.0, 1250.0, 2100.0, 3000.0]
-	if _speedup_i < speedup_marks.size() and distance >= speedup_marks[_speedup_i]:
+	var speedup_at := [13.0, 16.0, 18.5, 20.0] # banner sem degrau (r18)
+	if _speedup_i < speedup_at.size() and speed >= speedup_at[_speedup_i]:
 		_speedup_i += 1
-		if speed >= _speed_peak - 0.01: # so anuncia aceleracao de verdade
-			speed = minf(speed + 0.5, 24.0)
+		if speed >= _speed_peak - 0.01:
 			_show_banner("ACELEROU!")
 			_play_sfx("countdown_go")
 	_speed_peak = maxf(_speed_peak, speed)
@@ -3342,7 +3356,7 @@ func _cone(parent: Node3D, radius_top: float, radius_bottom: float, height: floa
 	inst.material_override = _mat(color)
 	inst.position = pos
 	inst.rotation_degrees = rot_deg
-	inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF # r18 perf
 	parent.add_child(inst)
 	return inst
 
@@ -3360,7 +3374,7 @@ func _torus(parent: Node3D, inner: float, outer: float, pos: Vector3, color: Col
 	inst.position = pos
 	inst.rotation_degrees = rot_deg
 	inst.scale = scale_v
-	inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF # r18 perf
 	parent.add_child(inst)
 	return inst
 
@@ -3389,7 +3403,7 @@ func _cyl(parent: Node3D, radius: float, height: float, pos: Vector3, color: Col
 	inst.material_override = _mat(color, emission)
 	inst.position = pos
 	inst.rotation_degrees = rot_deg
-	inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF # r18 perf
 	parent.add_child(inst)
 	return inst
 
@@ -4137,7 +4151,7 @@ func _debut_boost(visual: String, base: float) -> float:
 	# Janela de estreia: 450 m apos a distancia da estreia, peso x2,2
 	# p/ a novidade aparecer de verdade (juiz: diluicao 1-em-7).
 	if DEBUT_AT.has(visual) and distance < float(DEBUT_AT[visual]) + 450.0:
-		return base * 2.2
+		return base * 1.5 # r18
 	return base
 
 func _weighted_pick(pairs: Array) -> String:
@@ -4152,34 +4166,34 @@ func _weighted_pick(pairs: Array) -> String:
 	return str(pairs[pairs.size() - 1][0])
 
 func _jump_visual() -> String:
-	var pairs := [["obra", 20.0], ["crate", 20.0], ["tires", 18.0]]
+	var pairs := [["obra", 16.0], ["crate", 16.0], ["tires", 14.0]]
 	if _debut_done.has("bolo"):
 		pairs.append(["bolo", _debut_boost("bolo", 22.0)])
 	if _debut_done.has("cerca"):
 		pairs.append(["cerca", _debut_boost("cerca", 22.0)])
 	if _debut_done.has("melancia"):
-		pairs.append(["melancia", _debut_boost("melancia", 20.0)])
-	if distance >= 500.0:
-		pairs.append_array([["cart", 16.0], ["monstro", 14.0]])
+		pairs.append(["melancia", _debut_boost("melancia", 22.0)])
+	if distance >= 450.0:
+		pairs.append_array([["cart", 16.0], ["monstro", 16.0]])
 	return _weighted_pick(pairs)
 
 func _slide_visual() -> String:
-	var pairs := [["sign", 30.0], ["awning", 26.0]]
+	var pairs := [["sign", 20.0], ["awning", 18.0]]
 	if _debut_done.has("pirulito"):
 		pairs.append(["pirulito", _debut_boost("pirulito", 26.0)])
 	if _debut_done.has("colmeia"):
-		pairs.append(["colmeia", _debut_boost("colmeia", 24.0)])
+		pairs.append(["colmeia", _debut_boost("colmeia", 26.0)])
 	if _debut_done.has("varal"):
-		pairs.append(["varal", _debut_boost("varal", 24.0)])
+		pairs.append(["varal", _debut_boost("varal", 26.0)])
 	if _debut_done.has("marshmallow"):
-		pairs.append(["marshmallow", _debut_boost("marshmallow", 24.0)])
+		pairs.append(["marshmallow", _debut_boost("marshmallow", 26.0)])
 	return _weighted_pick(pairs)
 
 func _dodge_visual() -> String:
 	# Carro continua sendo a base; fazenda/doce entra por estreia.
 	# Proporcao final (3.800 m+): carro ~23%, vaquinha ~18%, torre ~16%,
 	# trator ~15%, porquinho ~15%, espantalho ~12% (renormalizado).
-	var pairs := [["car", 34.0]]
+	var pairs := [["car", 26.0]]
 	if _debut_done.has("vaquinha"):
 		pairs.append(["vaquinha", _debut_boost("vaquinha", 26.0)])
 	if _debut_done.has("torre"):
@@ -4187,7 +4201,7 @@ func _dodge_visual() -> String:
 	if _debut_done.has("trator"):
 		pairs.append(["trator", _debut_boost("trator", 22.0)])
 	if _debut_done.has("espantalho"):
-		pairs.append(["espantalho", _debut_boost("espantalho", 18.0)])
+		pairs.append(["espantalho", _debut_boost("espantalho", 22.0)])
 	if _debut_done.has("porquinho"):
 		pairs.append(["porquinho", _debut_boost("porquinho", 22.0)])
 	return _weighted_pick(pairs)
@@ -4303,11 +4317,22 @@ func _cells_one(lane_i: int, visual: String) -> Array:
 func _wall(visuals: Array, coin_mode: String) -> Dictionary:
 	return _row(visuals, 20.0, 0.72, coin_mode, _plan_free, _plan_free, _plan_free)
 
+func _distinct3(pick: Callable) -> Array: # r18: parede sem visual repetido
+	var out: Array = []
+	for i in range(3):
+		var v := str(pick.call())
+		var tries := 0
+		while v in out and tries < 8:
+			v = str(pick.call())
+			tries += 1
+		out.append(v)
+	return out
+
 func _jump_wall() -> Dictionary:
-	return _wall([_jump_visual(), _jump_visual(), _jump_visual()], "arc")
+	return _wall(_distinct3(_jump_visual), "arc")
 
 func _slide_wall() -> Dictionary:
-	return _wall([_slide_visual(), _slide_visual(), _slide_visual()], "low")
+	return _wall(_distinct3(_slide_visual), "low")
 
 func _pattern_rows(name: String) -> Array:
 	var tier := _tier()
@@ -4533,23 +4558,22 @@ func _queue_pattern() -> void:
 		_debut_done[debut] = true
 		_append_debut(debut)
 		return
-	if _patterns_since_breather >= 7:
+	var breather_every := 7 if _tier() == 0 else (8 if _tier() <= 2 else 9) # r18
+	if _patterns_since_breather >= breather_every:
 		_patterns_since_breather = 0
 		_breather_count += 1
-		# Tier 0: respiro longo sempre. Tier 1+: alterna coin_reward
-		# (2 fileiras vazias) com coracao_moedas (1 fileira).
-		if _tier() >= 1 and _breather_count % 2 == 0:
-			_append_pattern("coracao_moedas")
+		if _tier() >= 1:
+			_append_pattern("coracao_moedas") # r18: 1 fileira vazia
 		else:
 			_append_pattern("coin_reward")
 		return
 	if _pattern_bag.is_empty():
 		match _tier():
-			0: _pattern_bag = ["single", "double_gap", "jump_wall", "slide_wall", "double_gap", "docinho_steps", "single"]
+			0: _pattern_bag = ["single", "double_gap", "jump_wall", "slide_wall", "double_gap", "docinho_steps", "double_gap"]
 			1: _pattern_bag = ["double_gap", "jump_wall", "slide_wall", "zigzag_cars", "car_gate", "jump_slide", "slide_jump", "bus_stop", "docinho_steps", "pirulito_gate", "parede_bloquinhos", "escolha_doce"]
 			2: _pattern_bag = ["double_gap", "zigzag_cars", "car_gate", "jump_slide", "slide_jump", "mixed_steps", "bus_stop", "jump_wall", "slide_wall", "pirulito_gate", "docinho_steps", "escolha_doce", "vaca_gate", "parede_bloquinhos"]
-			3: _pattern_bag = ["zigzag_cars", "car_gate", "jump_slide", "slide_jump", "double_jump", "mixed_steps", "slalom", "narrow", "bus_stop", "pirulito_gate", "parede_bloquinhos", "vaca_gate", "torre_gate"]
-			_: _pattern_bag = ["zigzag_cars", "car_gate", "jump_slide", "slide_jump", "double_jump", "slalom", "narrow", "pirulito_gate", "docinho_steps", "mixed_steps", "parede_bloquinhos", "vaca_gate", "torre_gate", "trio_final"]
+			3: _pattern_bag = ["zigzag_cars", "car_gate", "jump_slide", "slide_jump", "double_jump", "mixed_steps", "slalom", "narrow", "bus_stop", "pirulito_gate", "parede_bloquinhos", "vaca_gate", "torre_gate", "double_gap", "escolha_doce"]
+			_: _pattern_bag = ["zigzag_cars", "car_gate", "jump_slide", "slide_jump", "double_jump", "slalom", "narrow", "pirulito_gate", "docinho_steps", "mixed_steps", "parede_bloquinhos", "vaca_gate", "torre_gate", "trio_final", "bus_stop", "double_gap"]
 		_pattern_bag.shuffle()
 	var name: String = _pattern_bag.pop_back()
 	if name == _last_pattern and not _pattern_bag.is_empty():
@@ -5953,7 +5977,7 @@ func _on_revive_pressed() -> void:
 	items = items.filter(func(it): return is_instance_valid(it.node) and not it.passed)
 	alive = true
 	invuln_t = 2.5
-	speed = 11.0
+	speed = clampf(_speed_peak * 0.72, 11.0, 16.5) # r18 revive
 	_combo_reset() # morreu: combo nao atravessa o revive
 	_play_sfx("countdown_go")
 	gameover.visible = false
@@ -6098,8 +6122,7 @@ func _build_fx() -> void:
 	flash_rect.color = Color(1, 1, 1, 0)
 	fx_layer.add_child(flash_rect)
 	# Fantasmas (rastro ao trocar de faixa/pular): capsula translucida na cor do personagem
-	var ghost_mesh := BoxMesh.new()
-	ghost_mesh.size = Vector3(1.0, 1.15, 0.85)
+	var ghost_mesh := _rounded_box_mesh(Vector3(0.92, 1.08, 0.78), 0.30) # r18: sem caixinha
 	for i in range(8):
 		var gm := StandardMaterial3D.new()
 		gm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -6221,12 +6244,12 @@ func _fx_flash(color: Color, alpha: float) -> void:
 func _fx_ghost() -> void:
 	var g: Dictionary = ghost_pool[ghost_i % ghost_pool.size()]
 	ghost_i += 1
-	g["t"] = 0.28
-	g.node.global_position = player.position + Vector3(0, 0.95, 0.1)
+	g["t"] = 0.22
+	g.node.global_position = player.position + Vector3(0, 0.82, -0.18) # r18: atras
 	g.node.rotation = Vector3(0, 0, player.rotation.z)
 	g.node.scale = Vector3(1.0, player.scale.y, 1.0)
 	var c: Color = CHARACTERS[character].color
-	g.mat.albedo_color = Color(c.lightened(0.25), 0.32)
+	g.mat.albedo_color = Color(c.lightened(0.25), 0.20)
 	g.node.visible = true
 
 func _fx_slowmo(scale: float, hold: float) -> void:
@@ -6278,7 +6301,7 @@ func _fx_update(real_delta: float) -> void:
 	# Linhas de velocidade nas bordas (intensidade pela velocidade + empurrao do near-miss)
 	var intensity := 0.0
 	if alive:
-		intensity = maxf(clampf((speed - 17.0) / 13.0, 0.0, 1.0), fov_kick / 8.0)
+		intensity = maxf(clampf((speed - 15.5) / 5.5, 0.0, 1.0), fov_kick / 8.0) # r18
 	if intensity > 0.02:
 		var size := get_viewport().get_visible_rect().size
 		var center := Vector2(size.x * 0.5, size.y * 0.45)
@@ -6303,7 +6326,7 @@ func _fx_update(real_delta: float) -> void:
 	# Rastro: fantasma a cada 45ms trocando de faixa ou no ar
 	ghost_timer -= real_delta
 	if alive and ghost_timer <= 0.0 and (absf(LANES[lane] - player.position.x) > 0.35
-			or player.position.y > 0.3):
+			or (player.position.y > 0.3 and absf(velocity_y) > 5.0)): # r18: fora do apice
 		_fx_ghost()
 		ghost_timer = 0.045
 	for g in ghost_pool:
@@ -6313,7 +6336,7 @@ func _fx_update(real_delta: float) -> void:
 				g.node.visible = false
 			else:
 				var c: Color = g.mat.albedo_color
-				c.a = 0.32 * (g.t / 0.28)
+				c.a = 0.20 * (g.t / 0.22)
 				g.mat.albedo_color = c
 	# Aneis de poder expandindo
 	for r in ring_pool:
@@ -6536,7 +6559,7 @@ func _update_camera(delta: float) -> void:
 		shake = maxf(shake - delta * 1.8, 0.0)
 		pos.y += rng.randf_range(-shake, shake) * 0.35
 	cam.look_at_from_position(pos, look)
-	var speed_t := clampf((speed - 10.5) / 19.5, 0.0, 1.0)
+	var speed_t := clampf((speed - 10.5) / 10.5, 0.0, 1.0) # r18
 	var fov_goal := lerpf(66.0, CAM_FOV_BASE + speed_t * (CAM_FOV_MAX - CAM_FOV_BASE),
 		_cam_blend) + fov_kick
 	cam.fov = lerpf(cam.fov, fov_goal, minf(delta * 2.0, 1.0))
@@ -6888,8 +6911,8 @@ func _make_slot(index: int, z: float, _kinds: Dictionary) -> Node3D:
 				_mb(det, Vector3(fx, 0.2, fz), Vector3(0.1, 0.4, 0.1), Color(0.22, 0.72, 0.42))
 				_msph(lit, Vector3(fx, 0.52, fz), 0.21,
 					[Color(1.0, 0.4, 0.62), Color(1.0, 0.82, 0.3), Color(0.4, 0.8, 1.0)][i % 3])
-	_merged(root, det, false, 115.0, false)
-	_merged(root, lit, true, 115.0, false)
+	_merged(root, det, false, 85.0, false) # r18 perf
+	_merged(root, lit, true, 85.0, false)
 	return root
 
 func _slot_street(det: Array, lit: Array) -> void:
@@ -7286,16 +7309,16 @@ func _touch_release(pos: Vector2) -> void:
 func _build_shield_bubble() -> void:
 	shield_bubble = MeshInstance3D.new()
 	var sm := SphereMesh.new()
-	sm.radius = 1.25
-	sm.height = 2.5
+	sm.radius = 0.95 # r18: bolha menor
+	sm.height = 1.9
 	sm.radial_segments = 20
 	sm.rings = 12
 	shield_bubble.mesh = sm
 	var m := StandardMaterial3D.new()
 	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	m.albedo_color = Color(0.45, 0.85, 1.0, 0.22)
-	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	m.albedo_color = Color(0.45, 0.85, 1.0, 0.12)
+	m.cull_mode = BaseMaterial3D.CULL_BACK # r18: uma camada
 	m.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
 	shield_bubble.material_override = m
 	shield_bubble.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -7360,8 +7383,8 @@ func _make_farm_props(index: int, z: float) -> Node3D:
 				_mb(det, Vector3(sx + lx, 0.18, -0.25), Vector3(0.13, 0.36, 0.13), Color(0.35, 0.3, 0.36))
 		else:
 			_mcyl(det, Vector3(side * 7.2, 0.62, 0), 0.62, 0.62, 1.1, Color(0.95, 0.8, 0.42), Vector3(0, 0, PI * 0.5))
-	_merged(root, det, false, 110.0, true)
-	_merged(root, lit, true, 110.0, false)
+	_merged(root, det, false, 85.0, true) # r18 perf
+	_merged(root, lit, true, 85.0, false)
 	return root
 
 func _build_farm_background() -> void:
@@ -7398,7 +7421,15 @@ func _show_banner(text: String) -> void:
 	if not ui_banner:
 		return
 	if _banner_busy:
-		if _banner_queue.size() < 4 and not _banner_queue.has(text):
+		if _banner_queue.has(text):
+			return
+		# r18: marco nunca some na fila cheia — entra na frente,
+		# descartando o banner comum mais antigo (sonda r18 pegou).
+		if text.begins_with("MARCO"):
+			if _banner_queue.size() >= 4:
+				_banner_queue.pop_front()
+			_banner_queue.push_front(text)
+		elif _banner_queue.size() < 4:
 			_banner_queue.append(text)
 		return
 	_banner_busy = true
@@ -7408,6 +7439,7 @@ func _show_banner(text: String) -> void:
 	ui_banner.pivot_offset = ui_banner.size * 0.5
 	ui_banner.scale = Vector2.ONE * 0.6
 	var tw := create_tween()
+	tw.set_pause_mode(Tween.TWEEN_PAUSE_PROCESS) # r18: fila drena sempre
 	tw.tween_property(ui_banner, "scale", Vector2.ONE, 0.28).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	tw.tween_interval(1.1)
 	tw.tween_property(ui_banner, "modulate:a", 0.0, 0.4)
