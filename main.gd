@@ -6,12 +6,18 @@ const LANES := [-2.2, 0.0, 2.2]
 const GRAVITY := 32.0
 const JUMP_VELOCITY := 11.0 ## C1: era 12.0
 const CHARACTERS := [
-	{name = "Feliz", file = "play_raposa", color = Color(0.12, 0.55, 0.95)},
-	{name = "Filmando", file = "filmando", color = Color(0.92, 0.3, 0.45)},
-	{name = "Assistindo", file = "cinema_raposa", color = Color(0.55, 0.35, 0.9)},
-	{name = "Divertido", file = "pipoca_raposa", color = Color(0.98, 0.62, 0.15)},
-	{name = "Estiloso", file = "video_raposa", color = Color(0.15, 0.8, 0.65)},
-	{name = "Sonhando", file = "tablet_raposa", color = Color(0.95, 0.5, 0.8)},
+	{name = "Sakura", slug = "sakura", kind = "fox", price = 0, color = Color(1.0, 0.62, 0.75), accent = Color(0.91, 0.24, 0.44), belly = Color(1.0, 0.91, 0.94), cheek = Color(1.0, 0.41, 0.59)},
+	{name = "Sol", slug = "sol", kind = "sun", price = 250, color = Color(1.0, 0.82, 0.25), accent = Color(0.96, 0.55, 0.13), belly = Color(1.0, 0.95, 0.75), cheek = Color(1.0, 0.59, 0.35)},
+	{name = "Menta", slug = "menta", kind = "leaf", price = 500, color = Color(0.44, 0.88, 0.67), accent = Color(0.13, 0.67, 0.43), belly = Color(0.88, 1.0, 0.94), cheek = Color(1.0, 0.59, 0.67)},
+	{name = "Céu", slug = "ceu", kind = "cap", price = 800, color = Color(0.38, 0.75, 1.0), accent = Color(0.15, 0.41, 0.86), belly = Color(0.88, 0.96, 1.0), cheek = Color(1.0, 0.63, 0.75)},
+	{name = "Uva", slug = "uva", kind = "wizard", price = 1200, color = Color(0.66, 0.47, 1.0), accent = Color(0.41, 0.24, 0.80), belly = Color(0.94, 0.90, 1.0), cheek = Color(1.0, 0.59, 0.78)},
+	{name = "Robi", slug = "robi", kind = "robot", price = 1800, color = Color(0.78, 0.82, 0.86), accent = Color(0.35, 0.43, 0.55), belly = Color(0.94, 0.97, 1.0), cheek = Color(1.0, 0.67, 0.71)},
+	{name = "Nin", slug = "nin", kind = "ninja", price = 2600, color = Color(0.24, 0.28, 0.41), accent = Color(0.90, 0.18, 0.27), belly = Color(0.88, 0.91, 0.96), cheek = Color(0.59, 0.65, 0.78)},
+	{name = "Rei", slug = "rei", kind = "crown", price = 3500, color = Color(1.0, 0.75, 0.22), accent = Color(0.86, 0.51, 0.08), belly = Color(1.0, 0.94, 0.78), cheek = Color(1.0, 0.55, 0.43)},
+	{name = "Miau", slug = "miau", kind = "cat", price = 4500, color = Color(1.0, 0.94, 0.86), accent = Color(0.96, 0.59, 0.35), belly = Color(1.0, 1.0, 0.97), cheek = Color(1.0, 0.63, 0.67)},
+	{name = "Pingo", slug = "pingo", kind = "penguin", price = 6000, color = Color(0.27, 0.37, 0.55), accent = Color(0.96, 0.47, 0.24), belly = Color(0.96, 0.98, 1.0), cheek = Color(1.0, 0.67, 0.75)},
+	{name = "Dino", slug = "dino", kind = "dino", price = 8000, color = Color(0.51, 0.86, 0.41), accent = Color(0.22, 0.63, 0.27), belly = Color(0.92, 1.0, 0.86), cheek = Color(1.0, 0.63, 0.59)},
+	{name = "Brasa", slug = "brasa", kind = "flame", price = 11000, color = Color(1.0, 0.47, 0.27), accent = Color(0.88, 0.22, 0.14), belly = Color(1.0, 0.90, 0.78), cheek = Color(1.0, 0.75, 0.47)},
 ]
 
 var lane := 1
@@ -21,7 +27,7 @@ var body_parts := {}
 var run_time := 0.0
 var velocity_y := 0.0
 var sliding := 0.0
-var speed := 15.0
+var speed := 10.5 # comeco calmo, igual a referencia
 var distance := 0.0
 var coins := 0
 var best := 0
@@ -55,13 +61,11 @@ var shake := 0.0
 var bank := 0
 var sfx := {}
 var music_player: AudioStreamPlayer
-var scenario := 0
-var chaser: Node3D
-var chaser_t := 0.0
+var scenario := 3 # comeca na zona doce (referencia do Reinan)
 var paused := false
 var pause_btn: Button
 var menu_info: Label
-var unlocked: Array = [true, false, false, false, false, false]
+var unlocked: Array = [true, false, false, false, false, false, false, false, false, false, false, false]
 var env_ref: Environment
 var sky_mat_ref: ProceduralSkyMaterial
 var _mesh_cache := {}
@@ -120,6 +124,22 @@ var ui_char_status: Array = []
 var ui_sheet: PanelContainer
 var ui_logo_box: VBoxContainer
 var ui_name_plate: Label
+var road_ref: MeshInstance3D
+var walk_refs: Array = []
+var base_ref: MeshInstance3D
+var candy_props: Array = []
+var char_screen: Control
+var char_preview := 0
+var ui_char_coins: Label
+var ui_char_big_thumb: TextureRect
+var ui_char_big_name: Label
+var ui_char_big_status: Label
+var ui_char_equip_btn: Button
+var ui_char_cards: Array = []
+var ui_char_card_status: Array = []
+var ui_menu_char_thumb: TextureRect
+var ui_menu_char_name: Label
+var ui_shop_msg_label: Label
 var ui_best_label: Label
 var ui_bank_label: Label
 var ui_bank_pill: PanelContainer
@@ -174,7 +194,7 @@ const PROG_MISSIONS := [
 	{kind = "sobreviver", base = 60, step = 15, reward = 75},
 ]
 const PROG_SAVE_PATH := "user://reidash.cfg"
-const PROG_SAVE_VERSION := 2
+const PROG_SAVE_VERSION := 3
 var _tutorial_done := false
 var _rows_since_power := 99
 var _patterns_since_breather := 0
@@ -226,31 +246,18 @@ const SCENARIOS := [
 		ambient_color = Color(0.35, 0.42, 0.75), ambient_energy = 0.32,
 		saturation = 1.08, contrast = 1.10, brightness = 0.98, glow_threshold = 0.55,
 	},
+	{ # 3 doce (principal): ceu rosa pastel, estrada de chocolate
+		sky_top = Color(0.98, 0.62, 0.80), sky_horizon = Color(1.0, 0.86, 0.92),
+		fog = Color(0.98, 0.72, 0.84), fog_begin = 62.0, fog_end = 135.0,
+		sun_color = Color(1.0, 0.94, 0.82), sun_energy = 0.82,
+		ambient_color = Color(0.98, 0.72, 0.82), ambient_energy = 0.2,
+		saturation = 1.22, contrast = 1.08, brightness = 0.94, glow_threshold = 0.88,
+	},
 ]
 var _scenario_tween: Tween
 var _mat_cache := {}
 var sun_ref: DirectionalLight3D
 
-const CHAR_LOOKS := [
-	{hair = Color(0.60, 0.73, 1.0), main = Color(0.10, 0.45, 0.92),
-		pack = Color(0.08, 0.32, 0.78), accent = Color(0.96, 0.45, 0.12),
-		pants = Color(0.16, 0.18, 0.30)}, # Feliz: azul gelo / azul / laranja raposa
-	{hair = Color(0.98, 0.80, 0.58), main = Color(0.90, 0.22, 0.38),
-		pack = Color(0.78, 0.16, 0.34), accent = Color(0.05, 0.65, 0.62),
-		pants = Color(0.20, 0.14, 0.24)}, # Filmando: creme / rosa-vermelho / teal
-	{hair = Color(0.72, 0.66, 1.0), main = Color(0.45, 0.24, 0.92),
-		pack = Color(0.34, 0.18, 0.66), accent = Color(0.88, 0.55, 0.06),
-		pants = Color(0.18, 0.16, 0.32)}, # Assistindo: lavanda / roxo / dourado
-	{hair = Color(0.98, 0.74, 0.52), main = Color(0.90, 0.42, 0.08),
-		pack = Color(0.72, 0.30, 0.06), accent = Color(0.15, 0.55, 0.95),
-		pants = Color(0.22, 0.16, 0.20)}, # Divertido: pessego / laranja / azul
-	{hair = Color(0.52, 0.88, 0.74), main = Color(0.05, 0.62, 0.55),
-		pack = Color(0.04, 0.42, 0.40), accent = Color(0.97, 0.32, 0.26),
-		pants = Color(0.14, 0.20, 0.24)}, # Estiloso: menta / teal / coral
-	{hair = Color(0.98, 0.72, 0.86), main = Color(0.92, 0.26, 0.58),
-		pack = Color(0.78, 0.30, 0.54), accent = Color(0.36, 0.20, 0.80),
-		pants = Color(0.22, 0.16, 0.30)}, # Sonhando: rosa claro / rosa / violeta
-]
 
 # A7: segmentos proporcionais ao tamanho na tela.
 # tier 0 = massa grande (cabeca/cabelo/tronco), 1 = membro, 2 = peca pequena.
@@ -264,10 +271,10 @@ const _CH_OUTLINE := 0.02 # A2: grow menor que os 0,024 atuais
 # com outline=0 p/ pecas sem contorno (chave separada, sem mutar nada).
 const CAM_MENU_POS := Vector3(0, 4.7, 7.4)
 const CAM_MENU_TARGET := Vector3(0, 1.0, -10.0)
-const CAM_GAME_POS := Vector3(0, 7.0, 11.7)
-const CAM_GAME_TARGET := Vector3(0, 0.55, -9.3)
-const CAM_FOV_BASE := 62.0
-const CAM_FOV_MAX := 70.0
+const CAM_GAME_POS := Vector3(0, 9.2, 15.5)
+const CAM_GAME_TARGET := Vector3(0, 0.4, -13.0)
+const CAM_FOV_BASE := 58.0
+const CAM_FOV_MAX := 66.0
 const FACADE_X := 5.2          # frente do predio encostada na calcada
 const SLOT_LEN := 6.0
 # Hierarquia de valor (B3): rua media (road_v3, V~0.45), laterais mais
@@ -301,8 +308,8 @@ const SLIDE_TIME := 0.55 ## C2: era 0.7 embutido no _slide
 const LANE_ROLL_MAX := 0.42 ## C3: era clamp 0.3 embutido no _animate_player
 const LANE_YAW_MAX := 0.45 ## C3: era clamp 0.4
 const CAM_FOLLOW_X := 0.40 ## C3: era 0.5 embutido no _process
-const RUN_RATE_BASE := 11.2 ## C4: rad/s a speed=15 (= 3,57 passos/s)
-const RUN_RATE_PER_SPEED := 0.18 ## C4: crescimento por un/s acima de 15
+const RUN_RATE_BASE := 8.6 ## C4: rad/s a speed=15 (= 3,57 passos/s)
+const RUN_RATE_PER_SPEED := 0.24 ## C4: crescimento por un/s acima de 15
 const RUN_RATE_MAX := 14.45 ## C4: teto rad/s (= 4,60 passos/s; era 17,08)
 const LAND_SQUASH := 0.13 ## C5: era 0.2 no rig + 0.16 no player (duplo!)
 const AIR_STRETCH_MAX := 0.06 ## C5: era 0.09
@@ -368,7 +375,6 @@ func _ready() -> void:
 	music_player.stream = music
 	music_player.volume_db = -14.0
 	add_child(music_player)
-	_build_chaser()
 	_build_fx()
 	dust_ref = GPUParticles3D.new()
 	dust_ref.amount = 42
@@ -476,14 +482,28 @@ func _load_best() -> void:
 	if cfg.load(PROG_SAVE_PATH) == OK:
 		# Sem [meta] versao = save antigo (v1): as chaves novas caem nos padroes.
 		var _version := _prog_int(cfg.get_value("meta", "versao", 1), 1, 1, 999)
+		var _old_character := _prog_int(cfg.get_value("personagem", "indice", 0), 0, 0, 5)
+		var _old_unlocked: Array = []
+		for i in range(6):
+			_old_unlocked.append(_prog_bool(cfg.get_value("desbloqueados", str(i), i == 0), i == 0))
 		best = _prog_int(cfg.get_value("recordes", "distancia", 0), 0, 0, 100000000)
 		character = _prog_int(cfg.get_value("personagem", "indice", 0), 0, 0, CHARACTERS.size() - 1)
 		bank = _prog_int(cfg.get_value("banco", "moedas", 0), 0, 0, 100000000)
 		for i in range(CHARACTERS.size()):
 			unlocked[i] = _prog_bool(cfg.get_value("desbloqueados", str(i), i == 0), i == 0)
 		unlocked[0] = true
+		if _version < 3:
+			# Migracao v2->v3: os 6 humanoides viram bloquinhos de tema parecido,
+			# sem perder desbloqueio comprado (Feliz->Sakura, Filmando->Céu,
+			# Assistindo->Uva, Divertido->Sol, Estiloso->Robi, Sonhando->Menta).
+			var _map := [0, 3, 4, 1, 5, 2]
+			for i in range(6):
+				if _old_unlocked[i]:
+					unlocked[_map[i]] = true
+			character = _map[_old_character]
 		if not unlocked[character]:
 			character = 0
+		char_preview = character
 		prog_mission_index = _prog_int(cfg.get_value("missao", "indice", 0), 0, 0, 100000)
 		prog_mission_progress = _prog_float(cfg.get_value("missao", "progresso", 0.0), 0.0, 0.0, 100000000.0)
 		prog_daily_date = _prog_str(cfg.get_value("diario", "data", ""), "")
@@ -643,33 +663,60 @@ func _build_environment() -> void:
 	add_child(petals)
 
 func _build_track() -> void:
-	var road := _box(self, Vector3(8.0, 0.2, 170), Vector3(0, -0.1, -62), Color.WHITE)
-	road.material_override = _tex_mat("res://assets/road_v3.png", Vector3(1, 20, 1))
-	road.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	# Estrada larga de chocolate com bordas rosa vivo (textura nossa) e
+	# laterais pastel largas e limpas, como na referencia.
+	road_ref = _box(self, Vector3(8.0, 0.2, 190), Vector3(0, -0.1, -72), Color.WHITE)
+	road_ref.material_override = _tex_mat("res://assets/road_candy.png", Vector3(1, 22, 1))
+	road_ref.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	for side in [-1, 1]:
-		var walk := _box(self, Vector3(1.2, 0.26, 170),
-			Vector3(side * 4.6, -0.07, -62), Color.WHITE)
-		walk.material_override = _tex_mat("res://assets/sidewalk_v3.png",
-			Vector3(1, 68, 1))
+		var walk := _box(self, Vector3(3.3, 0.26, 190),
+			Vector3(side * 5.98, -0.07, -72), Color.WHITE)
+		walk.material_override = _tex_mat("res://assets/sidewalk_candy.png",
+			Vector3(1, 30, 1))
 		walk.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	var base := _box(self, Vector3(110, 0.1, 190), Vector3(0, -0.18, -62),
-		Color(0.14, 0.26, 0.22))
-	base.material_override = _mat(Color(0.14, 0.26, 0.22), 0.0, 0.0, 0.0)
-	base.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	# Todo slot: elemento alto dos dois lados + prop baixo + lanterna.
-	# Evita 2 pracas seguidas do mesmo lado (ritmo predio/praca).
-	var plaza_run := { -1: 0, 1: 0 }
+		walk_refs.append(walk)
+	base_ref = _box(self, Vector3(130, 0.1, 210), Vector3(0, -0.18, -72),
+		Color(0.92, 0.62, 0.74))
+	base_ref.material_override = _mat(Color(0.92, 0.62, 0.74), 0.0, 0.0, 0.0)
+	base_ref.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	# Slots limpos: poucos elementos fofos bem colocados, nada de bagunca.
 	for i in range(26):
 		var z := 10.0 - i * SLOT_LEN
-		var kinds := {}
-		for side in [-1, 1]:
-			var plaza: bool = rng.randf() < 0.28 and int(plaza_run[side]) < 1
-			kinds[side] = "plaza" if plaza else "building"
-			plaza_run[side] = int(plaza_run[side]) + 1 if plaza else 0
-		scenery.append(_make_slot(i, z, kinds))
+		scenery.append(_make_slot(i, z, {}))
+		var candy := _make_candy_props(i, z)
+		candy_props.append(candy)
+		scenery.append(candy)
 
-# Um slot = 2 draw calls (det com sombra + lit), nao importa quantos
-# detalhes tenha. Arco torii (a cada 48m) e semaforo entram no slot.
+# Pirulitos e casinhas pastel originais nas laterais (so na zona doce).
+func _make_candy_props(index: int, z: float) -> Node3D:
+	var root := Node3D.new()
+	root.position = Vector3(0, 0, z)
+	add_child(root)
+	var cols := [Color(0.98, 0.38, 0.58), Color(0.35, 0.78, 0.92),
+		Color(0.98, 0.75, 0.27), Color(0.55, 0.88, 0.63), Color(0.72, 0.55, 0.98)]
+	for side in [-1, 1]:
+		var c: Color = cols[(index + (1 if side > 0 else 0)) % cols.size()]
+		if index % 4 == 0:
+			# Casinha pastel baixa com telhado colorido
+			var hx: float = side * 9.4
+			_box(root, Vector3(2.7, 2.0, 2.6), Vector3(hx, 1.0, 0), Color(1.0, 0.93, 0.88))
+			var roof := _cone(root, 0.05, 2.05, 1.25, Vector3(hx, 2.6, 0), c, Vector3(0, 45, 0))
+			roof.scale = Vector3(1.0, 1.0, 0.95)
+			_box(root, Vector3(0.75, 1.25, 0.1), Vector3(hx - side * 1.52, 0.65, 0), c.darkened(0.15))
+			_box(root, Vector3(0.1, 0.7, 0.7), Vector3(hx - side * 1.52, 1.55, 0.75), Color(1.0, 0.92, 0.65))
+		elif index % 2 == 0 and side == (1 if index % 4 == 2 else -1):
+			# Pirulito: poste branco + disco colorido com miolo claro
+			var px: float = side * 5.15
+			_cylinder(root, 0.07, 0.07, 2.3, Vector3(px, 1.15, 0), Color.WHITE, Vector3.ZERO, 8)
+			var disc := _cylinder(root, 0.58, 0.58, 0.16, Vector3(px, 2.6, 0), c, Vector3(PI * 0.5, 0, 0), 20)
+			disc.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+			_cylinder(root, 0.34, 0.34, 0.2, Vector3(px, 2.6, 0), Color.WHITE, Vector3(PI * 0.5, 0, 0), 18)
+			_cylinder(root, 0.16, 0.16, 0.24, Vector3(px, 2.6, 0), c.lightened(0.2), Vector3(PI * 0.5, 0, 0), 14)
+		else:
+			# Arbusto de algodao-doce rosa/menta
+			_blob(root, 0.85, Vector3(side * 5.6, 0.75, 0), c.lightened(0.35), Vector3(1.15, 0.8, 1.15))
+			_blob(root, 0.6, Vector3(side * 5.15, 1.15, 0.45), c.lightened(0.5), Vector3(1.1, 0.75, 1.1))
+	return root
 
 func _make_building(side: int, z: float, color: Color) -> Node3D:
 	var root := Node3D.new()
@@ -1054,227 +1101,251 @@ func _make_stall(side: int, z: float) -> Node3D:
 	poster.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	return root
 
-# ---------- personagem (boneco do ReiAnix) ----------
+# ---------- personagem bloquinho (mascote arredondado original) ----------
+# Caixa arredondada por clamp: face plana p/ rosto/painel, cantos macios.
+func _rounded_box_mesh(size: Vector3, r: float) -> ArrayMesh:
+	var key := "rbox|%s|%.3f" % [size, r]
+	if _mesh_cache.has(key):
+		return _mesh_cache[key]
+	var src := BoxMesh.new()
+	src.size = size
+	src.subdivide_width = 10
+	src.subdivide_height = 12
+	src.subdivide_depth = 9
+	var arrays := src.get_mesh_arrays()
+	var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var normals := PackedVector3Array()
+	normals.resize(verts.size())
+	var inner := size * 0.5 - Vector3.ONE * r
+	for i in range(verts.size()):
+		var v := verts[i]
+		var c := Vector3(clampf(v.x, -inner.x, inner.x),
+			clampf(v.y, -inner.y, inner.y), clampf(v.z, -inner.z, inner.z))
+		var d := v - c
+		if d.length() < 0.0001:
+			d = Vector3(0, 1, 0)
+		var n := d.normalized()
+		verts[i] = c + n * r
+		normals[i] = n
+	arrays[Mesh.ARRAY_VERTEX] = verts
+	arrays[Mesh.ARRAY_NORMAL] = normals
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	_mesh_cache[key] = mesh
+	return mesh
+
+func _rbox(parent: Node3D, size: Vector3, r: float, pos: Vector3,
+		color: Color, outline := false) -> MeshInstance3D:
+	var inst := MeshInstance3D.new()
+	inst.mesh = _rounded_box_mesh(size, r)
+	return _ch_finish(parent, inst, pos, color, outline)
+
 func _build_player() -> void:
 	player = Node3D.new()
 	add_child(player)
-	for key in ["main_parts", "main_dark", "accent_parts", "accent_light",
-			"accent_dark", "glow_parts", "hair_parts", "hair_dark_parts",
-			"pack_parts", "pants_parts", "hair_back"]:
+	for key in ["main_parts", "main_dark", "accent_parts", "belly_parts", "cheek_parts"]:
 		body_parts[key] = []
-	# Cores iniciais = personagem 0; _apply_character() repinta em seguida.
-	var look: Dictionary = CHAR_LOOKS[0]
-	var skin := Color(1.0, 0.85, 0.7)
-	var hair: Color = look.hair
-	var hair_dark := hair.darkened(0.18)
-	var main_c: Color = look.main
-	var main_dark := main_c.darkened(0.3)
-	var pack_c: Color = look.pack
-	var accent: Color = look.accent
-	var pants: Color = look.pants
-	var dark := Color(0.1, 0.12, 0.2)
-	var fox := Color(0.98, 0.62, 0.35)
-
+	var c0: Dictionary = CHARACTERS[0]
 	var rig := _pivot(player, Vector3.ZERO)
 	body_parts["rig"] = rig
-	var hips := _pivot(rig, Vector3(0, 0.92, 0))
-	body_parts["hips"] = hips
-	# Pelve unica (sem cinto/fivela/bolsos: mochila cobre as costas)
-	_ch_reg("pants_parts", _ch_sphere(hips, 0.33, Vector3(0, 0.02, 0), pants,
-		Vector3(1.02, 0.72, 0.85), 1, true), true)
-	# Cauda de raposa em 3 segmentos (laranja, ponta branca)
-	var tail1 := _pivot(hips, Vector3(0, -0.05, 0.28))
-	body_parts["tail1"] = tail1
-	_ch_sphere(tail1, 0.19, Vector3(0, 0.02, 0.2), fox, Vector3(0.85, 0.85, 1.55), 1, true)
-	var tail2 := _pivot(tail1, Vector3(0, 0.03, 0.36))
-	body_parts["tail2"] = tail2
-	_ch_sphere(tail2, 0.16, Vector3(0, 0.05, 0.18), fox, Vector3(0.8, 0.8, 1.55))
-	var tail3 := _pivot(tail2, Vector3(0, 0.04, 0.3))
-	body_parts["tail3"] = tail3
-	_ch_cone(tail3, 0.01, 0.12, 0.3, Vector3(0, 0.05, 0.22), Color.WHITE, Vector3(90, 0, 0))
-	# Pernas: coxa + canela (capsulas se sobrepoem no joelho, sem esfera
-	# de joelho/meia/listra) e tenis em 3 pecas (sola, corpo, biqueira).
-	for side in [-1, 1]:
-		var leg := _pivot(hips, Vector3(side * 0.18, -0.06, 0))
-		body_parts["leg%d" % side] = leg
-		_ch_reg("pants_parts", _ch_capsule(leg, 0.155, 0.52, Vector3(0, -0.2, 0),
-			pants, 1, true), true)
-		var knee := _pivot(leg, Vector3(0, -0.4, 0))
-		body_parts["knee%d" % side] = knee
-		_ch_reg("pants_parts", _ch_capsule(knee, 0.12, 0.46, Vector3(0, -0.18, 0),
-			pants, 1, true), true)
-		var shoe := _pivot(knee, Vector3(0, -0.4, 0.02))
-		body_parts["shoe%d" % side] = shoe
-		_ch_box(shoe, Vector3(0.26, 0.09, 0.5), Vector3(0, -0.015, -0.07), Color.WHITE)
-		_ch_reg("accent_parts", _ch_sphere(shoe, 0.155, Vector3(0, 0.075, -0.08),
-			accent, Vector3(0.88, 0.62, 1.55), 1, true), true)
-		_ch_sphere(shoe, 0.135, Vector3(0, 0.055, -0.27), Color.WHITE,
-			Vector3(0.92, 0.55, 1.0), 2)
-	# Tronco: moletom + bolso frontal (menu) + capuz atras do pescoco
-	var spine := _pivot(hips, Vector3(0, 0.12, 0))
-	body_parts["spine"] = spine
-	var torso := _ch_capsule(spine, 0.385, 0.98, Vector3(0, 0.2, 0), main_c, 0, true)
-	torso.scale = Vector3(1.02, 1.0, 0.88)
+	var body := _pivot(rig, Vector3(0, 0.16, 0))
+	body_parts["body"] = body
+	# Corpo bloquinho 1,04 x 1,16 x 0,88, centro a 0,74 do chao
+	var torso := _rbox(body, Vector3(1.04, 1.16, 0.88), 0.27,
+		Vector3(0, 0.58, 0), c0.color, true)
 	body_parts["torso"] = torso
 	_ch_reg("main_parts", torso, true)
-	_ch_reg("main_dark", _ch_box(spine, Vector3(0.42, 0.24, 0.09),
-		Vector3(0, -0.08, -0.33), main_dark))
-	_ch_reg("main_dark", _ch_sphere(spine, 0.29, Vector3(0, 0.56, 0.29), main_dark,
-		Vector3(1.12, 0.82, 0.72)))
+	# Barriga clara na frente (-Z) e painel nas costas (+Z, leitura no jogo)
+	_ch_reg("belly_parts", _rbox(body, Vector3(0.64, 0.56, 0.2), 0.09,
+		Vector3(0, 0.34, -0.38), c0.belly))
+	_ch_reg("accent_parts", _rbox(body, Vector3(0.68, 0.78, 0.18), 0.08,
+		Vector3(0, 0.6, 0.4), c0.accent))
+	_ch_reg("belly_parts", _ch_sphere(body, 0.17, Vector3(0, 0.66, 0.5),
+		c0.belly, Vector3(1, 1, 0.35), 2))
+	_ch_reg("accent_parts", _ch_sphere(body, 0.09, Vector3(0, 0.66, 0.54),
+		c0.accent, Vector3(1, 1, 0.35), 2))
+	# Rosto: olhos grandes com brilho, bochechas e boquinha em arco
 	for side in [-1, 1]:
-		# Cordoes do capuz cortados; pivo vazio so p/ _animate_player.
-		body_parts["string%d" % side] = _pivot(spine, Vector3(side * 0.11, 0.6, -0.3))
-	# Mochila estreitada 0,58 -> 0,50 de largura (A3): corpo + tampa no
-	# acento + estampa grande + alca. Sem cantos/pocket/garrafa/chaveiro.
-	var pack := _pivot(spine, Vector3(0, 0.18, 0.44))
-	body_parts["backpack_group"] = pack
-	body_parts["backpack"] = _ch_reg("pack_parts",
-		_ch_box(pack, Vector3(0.5, 0.68, 0.28), Vector3.ZERO, pack_c, true), true)
-	_ch_reg("accent_parts", _ch_box(pack, Vector3(0.54, 0.2, 0.32),
-		Vector3(0, 0.28, 0), accent))
-	# A5: patch 0,38x0,38 = 42% da face traseira (0,50x0,68), avatar nosso
-	var emblem := MeshInstance3D.new()
-	var emblem_mesh := QuadMesh.new()
-	emblem_mesh.size = Vector2(0.38, 0.38)
-	emblem.mesh = emblem_mesh
-	emblem.material_override = _emblem_mat(CHARACTERS[0].file)
-	emblem.position = Vector3(0, -0.08, 0.146)
-	emblem.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	pack.add_child(emblem)
-	body_parts["emblem"] = emblem
-	_ch_torus(pack, 0.08, 0.13, Vector3(0, 0.42, 0), dark, Vector3(90, 0, 0),
-		Vector3.ONE, 2)
-	body_parts["charm"] = _pivot(pack, Vector3(0.26, -0.36, 0.14)) # vazio (compat)
-	# Bracos colados: ombro 0,47 -> 0,35 (A3). Manga + antebraco + mao
-	# achatada (sem dedos/polegar/cuffs: invisiveis na escala nova).
-	for side in [-1, 1]:
-		var arm := _pivot(spine, Vector3(side * 0.35, 0.52, 0))
-		body_parts["arm%d" % side] = arm
-		body_parts["sleeve%d" % side] = _ch_reg("main_parts",
-			_ch_capsule(arm, 0.135, 0.52, Vector3(0, -0.22, 0), main_c, 1, true), true)
-		var elbow := _pivot(arm, Vector3(0, -0.44, 0))
-		body_parts["elbow%d" % side] = elbow
-		_ch_reg("main_parts", _ch_capsule(elbow, 0.11, 0.44, Vector3(0, -0.19, 0), main_c))
-		_ch_sphere(elbow, 0.115, Vector3(0, -0.46, -0.02), skin,
-			Vector3(0.85, 1.1, 0.9), 2)
-	# Cabeca: cranio unico (sem maxilar/pescoco/orelhas de pele: cabelo,
-	# fone e cachecol cobrem) + olhos 2 camadas + boca p/ a vitrine.
-	var head := _pivot(spine, Vector3(0, 0.74, 0))
-	body_parts["head"] = head
-	_ch_sphere(head, 0.41, Vector3(0, 0.28, 0), skin, Vector3(0.96, 1.02, 0.92), 0, true)
-	for side in [-1, 1]:
-		var eye := _pivot(head, Vector3(side * 0.145, 0.3, -0.35))
+		var eye := _pivot(body, Vector3(side * 0.22, 0.78, -0.45))
 		body_parts["eye%d" % side] = eye
-		_ch_sphere(eye, 0.085, Vector3.ZERO, Color.WHITE, Vector3(0.75, 1.25, 0.35), 2)
-		_ch_reg("main_dark", _ch_sphere(eye, 0.055, Vector3(0, -0.01, -0.03),
-			main_dark, Vector3(0.8, 1.3, 0.3), 2))
-	_ch_sphere(head, 0.05, Vector3(0, 0.1, -0.365), Color(0.72, 0.3, 0.38),
-		Vector3(1.1, 0.55, 0.35), 2)
-	# Cabelo em 6 pecas: massa principal + franja unica + 2 mechas
-	# laterais + 1 mecha traseira + ahoge (assinatura da silhueta).
-	_ch_reg("hair_parts", _ch_sphere(head, 0.435, Vector3(0, 0.34, 0.09), hair,
-		Vector3(1.0, 1.0, 0.98), 0, true), true)
-	_ch_reg("hair_parts", _ch_sphere(head, 0.3, Vector3(0, 0.55, -0.24), hair,
-		Vector3(1.25, 0.55, 0.7)))
+		_ch_sphere(eye, 0.135, Vector3.ZERO, Color.WHITE, Vector3(0.85, 1.15, 0.35), 2)
+		_ch_sphere(eye, 0.082, Vector3(0, -0.01, -0.035), Color(0.14, 0.13, 0.22),
+			Vector3(0.85, 1.15, 0.35), 2)
+		_ch_sphere(eye, 0.032, Vector3(-0.03, 0.04, -0.065), Color.WHITE,
+			Vector3.ONE, 2)
+		_ch_reg("cheek_parts", _ch_sphere(body, 0.11,
+			Vector3(side * 0.38, 0.58, -0.43), c0.cheek, Vector3(1.15, 0.65, 0.3), 2))
+	for i in range(5):
+		var a := lerpf(-0.75, 0.75, float(i) / 4.0)
+		_ch_sphere(body, 0.028, Vector3(sin(a) * 0.13, 0.52 - cos(a) * 0.07 + 0.07, -0.47),
+			Color(0.35, 0.18, 0.24), Vector3.ONE, 2)
+	# Bracinhos curtos nas laterais
 	for side in [-1, 1]:
-		var lock := _pivot(head, Vector3(side * 0.35, 0.46, -0.08))
-		body_parts["lock%d" % side] = lock
-		var lock_mesh := _ch_reg("hair_parts", _ch_cone(lock, 0.105, 0.02, 0.62,
-			Vector3(0, -0.28, 0), hair))
-		lock_mesh.scale = Vector3(1, 1, 0.75)
-	var back_lock := _pivot(head, Vector3(0, 0.42, 0.36))
-	(body_parts["hair_back"] as Array).append(back_lock)
-	_ch_reg("hair_dark_parts", _ch_cone(back_lock, 0.16, 0.02, 0.66,
-		Vector3(0, -0.28, 0.04), hair_dark, Vector3(-10, 0, 0)))
-	_ch_reg("hair_parts", _ch_torus(head, 0.09, 0.135, Vector3(0.08, 0.78, -0.02),
-		hair, Vector3(90, 0, -18), Vector3.ONE, 2))
-	# Orelhas de raposa: externa creme + interna rosa
+		var arm := _pivot(body, Vector3(side * 0.54, 0.62, 0))
+		body_parts["arm%d" % side] = arm
+		_ch_reg("main_dark", _ch_capsule(arm, 0.115, 0.44, Vector3(0, -0.17, 0),
+			Color(c0.color).darkened(0.18), 1, true), true)
+	# Pezinhos
 	for side in [-1, 1]:
-		var ear := _pivot(head, Vector3(side * 0.25, 0.64, 0.03))
-		body_parts["ear%d" % side] = ear
-		var outer := _ch_cone(ear, 0.015, 0.16, 0.48, Vector3(0, 0.2, 0),
-			Color(1, 0.76, 0.52))
-		outer.scale = Vector3(1, 1, 0.55)
-		var inner := _ch_cone(ear, 0.01, 0.095, 0.32, Vector3(0, 0.16, -0.05),
-			Color(0.98, 0.62, 0.7), Vector3.ZERO, 2)
-		inner.scale = Vector3(1, 1, 0.4)
-	# Fone: arco + conchas achatadas + disco luminoso no acento
-	# (sem anel/microfone). Concha em esfera achatada p/ nao alargar
-	# a silhueta: extremo externo em |x| = 0,51 (antes 0,64).
-	_ch_torus(head, 0.4, 0.46, Vector3(0, 0.3, 0.02), dark, Vector3(90, 0, 0),
-		Vector3.ONE, 0)
-	for side in [-1, 1]:
-		_ch_sphere(head, 0.17, Vector3(side * 0.41, 0.28, 0), dark,
-			Vector3(0.45, 1, 1))
-		_ch_reg("glow_parts", _ch_sphere(head, 0.085, Vector3(side * 0.485, 0.28, 0),
-			accent.lightened(0.25), Vector3(0.3, 1, 1), 2))
-	# Cachecol no acento: volta no pescoco + ponta frontal (menu) +
-	# cauda articulada em 3 segmentos (ponta clara). Sem franjas/no.
-	_ch_reg("accent_parts", _ch_torus(spine, 0.22, 0.34, Vector3(0, 0.62, 0),
-		accent, Vector3.ZERO, Vector3(1, 0.62, 0.92), 1, true), true)
-	var front_tail := _ch_reg("accent_parts", _ch_box(spine, Vector3(0.16, 0.32, 0.07),
-		Vector3(0.19, 0.36, -0.33), accent))
-	front_tail.rotation_degrees = Vector3(-8, 0, 4)
-	var scarf := _pivot(spine, Vector3(0.17, 0.58, 0.28))
-	body_parts["scarf"] = scarf
-	_ch_reg("accent_parts", _ch_box(scarf, Vector3(0.27, 0.085, 0.48),
-		Vector3(0, 0, 0.24), accent))
-	var scarf2 := _pivot(scarf, Vector3(0, 0, 0.48))
-	body_parts["scarf2"] = scarf2
-	_ch_reg("accent_parts", _ch_box(scarf2, Vector3(0.24, 0.08, 0.42),
-		Vector3(0, 0, 0.21), accent))
-	var scarf3 := _pivot(scarf2, Vector3(0, 0, 0.42))
-	body_parts["scarf3"] = scarf3
-	_ch_reg("accent_light", _ch_box(scarf3, Vector3(0.21, 0.07, 0.36),
-		Vector3(0, 0, 0.18), accent.lightened(0.35)))
-	body_parts["scarf_b"] = _pivot(spine, Vector3(-0.15, 0.56, 0.28)) # vazio (compat)
+		var foot := _pivot(rig, Vector3(side * 0.25, 0.1, 0))
+		body_parts["foot%d" % side] = foot
+		_ch_reg("accent_parts", _rbox(foot, Vector3(0.34, 0.18, 0.5), 0.08,
+			Vector3(0, 0, -0.06), c0.accent, true), true)
+	# Acessorios de topo: um grupo por personagem, so o equipado aparece
+	var acc := _pivot(body, Vector3(0, 1.16, 0))
+	body_parts["acc"] = acc
+	body_parts["acc_groups"] = []
+	for i in range(CHARACTERS.size()):
+		var grp := _pivot(acc, Vector3.ZERO)
+		_build_accessory(grp, CHARACTERS[i])
+		grp.visible = i == 0
+		(body_parts["acc_groups"] as Array).append(grp)
 
-# ---------------------------------------------------------------------
-# SUBSTITUI _apply_character() atual. Repinta os grupos a partir de
-# CHAR_LOOKS[character] preservando o outline de cada peca, e troca a
-# estampa da mochila pelo avatar do personagem escolhido.
-# ---------------------------------------------------------------------
+func _build_accessory(grp: Node3D, c: Dictionary) -> void:
+	var accent: Color = c.accent
+	var body_c: Color = c.color
+	match str(c.kind):
+		"fox":
+			for side in [-1, 1]:
+				var ear := _ch_cone(grp, 0.02, 0.17, 0.44,
+					Vector3(side * 0.32, 0.2, 0), Color(1.0, 0.62, 0.42), Vector3(0, 0, -side * 14), 1, true)
+				ear.scale = Vector3(1, 1, 0.55)
+				_ch_cone(grp, 0.01, 0.1, 0.3, Vector3(side * 0.32, 0.16, -0.05),
+					Color(1.0, 0.8, 0.86), Vector3(0, 0, -side * 14), 2)
+			for i in range(5):
+				var a := TAU * float(i) / 5.0
+				_ch_sphere(grp, 0.09, Vector3(cos(a) * 0.13, 0.16 + sin(a) * 0.13, -0.3),
+					Color(1.0, 0.75, 0.85), Vector3(1, 1, 0.5), 2)
+			_ch_sphere(grp, 0.07, Vector3(0, 0.16, -0.33), Color(1.0, 0.92, 0.6),
+				Vector3(1, 1, 0.5), 2)
+			# Cauda de raposa atras
+			_ch_sphere(grp, 0.2, Vector3(0, -0.72, 0.58), Color(1.0, 0.62, 0.42),
+				Vector3(0.85, 0.85, 1.5), 1, true)
+			_ch_cone(grp, 0.01, 0.13, 0.34, Vector3(0, -0.68, 0.95), Color.WHITE,
+				Vector3(90, 0, 0), 1)
+		"sun":
+			for i in range(8):
+				var a := TAU * float(i) / 8.0
+				var ray := _ch_box(grp, Vector3(0.13, 0.3, 0.1),
+					Vector3(cos(a) * 0.42, 0.18 + sin(a) * 0.3, 0.12), accent)
+				ray.rotation.z = a - PI * 0.5
+		"leaf":
+			_ch_capsule(grp, 0.035, 0.3, Vector3(0, 0.14, 0), Color(0.16, 0.55, 0.3), 2)
+			var l1 := _ch_sphere(grp, 0.17, Vector3(-0.17, 0.34, 0),
+				Color(0.3, 0.85, 0.45), Vector3(1.25, 0.55, 0.7), 1, true)
+			l1.rotation.z = 0.5
+			var l2 := _ch_sphere(grp, 0.19, Vector3(0.18, 0.4, 0),
+				Color(0.42, 0.92, 0.55), Vector3(1.25, 0.55, 0.7), 1, true)
+			l2.rotation.z = -0.5
+		"cap":
+			_ch_sphere(grp, 0.42, Vector3(0, 0.02, 0.04), accent,
+				Vector3(1.15, 0.55, 1.05), 1, true)
+			_rbox(grp, Vector3(0.55, 0.08, 0.42), 0.04, Vector3(0.12, 0.06, -0.48), accent)
+			_ch_sphere(grp, 0.1, Vector3(0, 0.26, 0.02), Color.WHITE, Vector3.ONE, 2)
+		"wizard":
+			_ch_cyl_disc(grp, 0.52, 0.07, Vector3(0, 0.05, 0), accent)
+			var hat := _ch_cone(grp, 0.03, 0.36, 0.78, Vector3(0.06, 0.44, 0),
+				accent, Vector3(0, 0, -12), 1, true)
+			hat.scale = Vector3(1, 1, 0.9)
+			_ch_sphere(grp, 0.08, Vector3(-0.12, 0.42, -0.3), Color(1.0, 0.85, 0.3),
+				Vector3(1, 1, 0.4), 2)
+			_ch_sphere(grp, 0.06, Vector3(0.14, 0.62, -0.22), Color(1.0, 0.85, 0.3),
+				Vector3(1, 1, 0.4), 2)
+		"robot":
+			_ch_capsule(grp, 0.035, 0.34, Vector3(0, 0.18, 0), accent, 2)
+			_ch_sphere(grp, 0.11, Vector3(0, 0.42, 0), Color(1.0, 0.32, 0.4),
+				Vector3.ONE, 1, true)
+			for side in [-1, 1]:
+				_rbox(grp, Vector3(0.14, 0.3, 0.3), 0.05,
+					Vector3(side * 0.56, -0.42, 0), accent)
+		"ninja":
+			_rbox(grp, Vector3(1.08, 0.2, 0.92), 0.08, Vector3(0, -0.08, 0), accent, true)
+			var knot := _ch_box(grp, Vector3(0.34, 0.1, 0.06),
+				Vector3(0.62, -0.02, 0.3), accent)
+			knot.rotation.z = -0.5
+			var knot2 := _ch_box(grp, Vector3(0.3, 0.09, 0.06),
+				Vector3(0.6, -0.2, 0.34), accent.darkened(0.12))
+			knot2.rotation.z = 0.35
+			_ch_sphere(grp, 0.09, Vector3(0, -0.08, -0.47), Color.WHITE,
+				Vector3(1, 1, 0.35), 2)
+		"crown":
+			_ch_cyl_disc(grp, 0.4, 0.22, Vector3(0, 0.14, 0), Color(1.0, 0.8, 0.22))
+			for i in range(5):
+				var a := TAU * float(i) / 5.0
+				_ch_cone(grp, 0.02, 0.11, 0.34,
+					Vector3(cos(a) * 0.32, 0.4, sin(a) * 0.32), Color(1.0, 0.82, 0.28), Vector3.ZERO, 1, true)
+				_ch_sphere(grp, 0.055, Vector3(cos(a) * 0.32, 0.6, sin(a) * 0.32),
+					Color(1.0, 0.9, 0.45), Vector3.ONE, 2)
+			_ch_sphere(grp, 0.08, Vector3(0, 0.14, -0.4), Color(0.95, 0.35, 0.5),
+				Vector3(1, 1, 0.4), 2)
+		"cat":
+			for side in [-1, 1]:
+				var ear2 := _ch_cone(grp, 0.02, 0.17, 0.4,
+					Vector3(side * 0.34, 0.18, 0), body_c, Vector3(0, 0, -side * 12), 1, true)
+				ear2.scale = Vector3(1, 1, 0.55)
+				_ch_cone(grp, 0.01, 0.1, 0.26, Vector3(side * 0.34, 0.14, -0.05),
+					Color(1.0, 0.75, 0.82), Vector3(0, 0, -side * 12), 2)
+			_ch_sphere(grp, 0.16, Vector3(0.3, 0.02, -0.34), accent,
+				Vector3(1.1, 0.7, 0.5), 2)
+			_ch_sphere(grp, 0.16, Vector3(0, -0.78, 0.6), body_c,
+				Vector3(0.55, 0.55, 1.6), 1, true)
+		"penguin":
+			_ch_sphere(grp, 0.4, Vector3(0, 0.04, 0.05), Color(0.18, 0.26, 0.42),
+				Vector3(1.18, 0.5, 1.05), 1, true)
+			_rbox(grp, Vector3(1.02, 0.13, 0.9), 0.06, Vector3(0, -0.1, 0),
+				Color(0.9, 0.24, 0.32))
+			_ch_cone(grp, 0.01, 0.09, 0.2, Vector3(0, -0.62, -0.5),
+				Color(0.96, 0.55, 0.2), Vector3(-90, 0, 0), 2)
+		"dino":
+			for i in range(4):
+				_ch_cone(grp, 0.02, 0.13, 0.36 - float(i) * 0.04,
+					Vector3(0, 0.2 - float(i) * 0.05, -0.3 + float(i) * 0.3),
+					accent, Vector3(-12, 0, 0), 1, true)
+			_ch_cone(grp, 0.02, 0.18, 0.62, Vector3(0, -0.82, 0.72),
+				body_c, Vector3(78, 0, 0), 1, true)
+		"flame":
+			for spec in [[-0.3, 0.34, 0.17], [0.0, 0.52, 0.21], [0.3, 0.34, 0.17]]:
+				var fl := _ch_cone(grp, 0.02, spec[2], spec[1] * 2.0,
+					Vector3(spec[0], spec[1] * 0.55, 0), accent, Vector3(0, 0, -spec[0] * 40.0), 1, true)
+				fl.scale = Vector3(1, 1, 0.65)
+			_ch_cone(grp, 0.01, 0.12, 0.55, Vector3(0, 0.24, -0.06),
+				Color(1.0, 0.85, 0.35), Vector3.ZERO, 2)
+
+func _ch_cyl_disc(parent: Node3D, radius: float, height: float,
+		pos: Vector3, color: Color) -> MeshInstance3D:
+	var mesh := CylinderMesh.new()
+	mesh.top_radius = radius
+	mesh.bottom_radius = radius
+	mesh.height = height
+	mesh.radial_segments = 24
+	var inst := MeshInstance3D.new()
+	inst.mesh = mesh
+	return _ch_finish(parent, inst, pos, color, true)
 
 func _apply_character() -> void:
-	var look: Dictionary = CHAR_LOOKS[character]
-	var hair: Color = look.hair
-	var main_c: Color = look.main
-	var accent: Color = look.accent
+	var c: Dictionary = CHARACTERS[character]
 	var group_colors := {
-		"main_parts": main_c,
-		"main_dark": main_c.darkened(0.3),
-		"accent_parts": accent,
-		"accent_light": accent.lightened(0.35),
-		"accent_dark": accent.darkened(0.3),
-		"glow_parts": accent.lightened(0.25),
-		"hair_parts": hair,
-		"hair_dark_parts": hair.darkened(0.18),
-		"pack_parts": look.pack,
-		"pants_parts": look.pants,
+		"main_parts": c.color,
+		"main_dark": Color(c.color).darkened(0.18),
+		"accent_parts": c.accent,
+		"belly_parts": c.belly,
+		"cheek_parts": c.cheek,
 	}
 	for key in group_colors:
 		if not body_parts.has(key):
 			continue
 		for entry in body_parts[key]:
-			var emission := 1.3 if key == "glow_parts" else 0.0
 			(entry.n as MeshInstance3D).material_override = \
-				_ch_mat(group_colors[key], entry.o, emission)
-	if body_parts.has("emblem"):
-		(body_parts["emblem"] as MeshInstance3D).material_override = \
-			_emblem_mat(CHARACTERS[character].file)
-	for i in range(char_buttons.size()):
-		var b: Button = char_buttons[i]
-		b.modulate = Color(1, 1, 1) if i == character else Color(0.72, 0.72, 0.78)
+				_ch_mat(group_colors[key], entry.o)
+	if body_parts.has("acc_groups"):
+		var groups: Array = body_parts["acc_groups"]
+		for i in range(groups.size()):
+			(groups[i] as Node3D).visible = i == character
 	_save()
-
-# ---------------------------------------------------------------------
-# A6: sombra de contato forte. SUBSTITUI o bloco inline em _build_fx().
-# Antes: gradiente pico 0,5 x alfa 0,65 = pico efetivo ~0,33 no chao.
-# Agora: pico efetivo ~0,53 no chao (0,85 x 0,62), quad um pouco maior
-# (1,5) p/ marcar a faixa, e _update_contact_shadow escala/clareia
-# com a altura real do pulo (antes dividia por 3,2 e nunca chegava
-# no minimo: no apice ~1,56 a sombra ainda estava a 66% do tamanho).
-# ---------------------------------------------------------------------
+	_refresh_char_cards()
+	_prog_refresh_upgrade_buttons()
+	if ui_shop_msg_label:
+		ui_shop_msg_label.text = prog_shop_msg
 
 # ---------- interface ----------
 func _label(parent: Control, text: String, size: int, color := Color.WHITE) -> Label:
@@ -1299,33 +1370,12 @@ func _panel(parent: Control) -> PanelContainer:
 	parent.add_child(p)
 	return p
 
-func _build_chaser() -> void:
-	chaser = Node3D.new()
-	add_child(chaser)
-	var fur := Color(0.96, 0.55, 0.25)
-	_capsule(chaser, 0.42, 1.15, Vector3(0, 1.05, 0), Color(0.2, 0.45, 0.3))
-	_sphere(chaser, 0.46, Vector3(0, 1.95, 0), fur)
-	for side in [-1, 1]:
-		var ear := MeshInstance3D.new()
-		var cone := CylinderMesh.new()
-		cone.top_radius = 0.02
-		cone.bottom_radius = 0.18
-		cone.height = 0.5
-		ear.mesh = cone
-		ear.material_override = _mat(fur)
-		ear.position = Vector3(side * 0.28, 2.45, 0)
-		chaser.add_child(ear)
-		_capsule(chaser, 0.14, 0.75, Vector3(side * 0.55, 1.15, 0), fur)
-		_capsule(chaser, 0.16, 0.8, Vector3(side * 0.24, 0.42, 0), Color(0.16, 0.2, 0.32))
-	_sphere(chaser, 0.22, Vector3(0, 1.82, 0.4), Color(1, 0.92, 0.85), Vector3(1, 0.75, 1))
-	chaser.position = Vector3(0, 0, 4.6)
-	chaser.visible = false
-
 func _build_ui() -> void:
 	var layer := CanvasLayer.new()
 	add_child(layer)
 	_build_hud(layer)
 	_build_menu(layer)
+	_build_char_screen(layer)
 	# Botao de pausa (acima de tudo, inclusive do overlay de pausa)
 	pause_btn = Button.new()
 	pause_btn.text = "II"
@@ -1337,7 +1387,7 @@ func _build_ui() -> void:
 	pause_btn.offset_bottom = 88
 	pause_btn.focus_mode = Control.FOCUS_NONE
 	pause_btn.add_theme_font_size_override("font_size", 34)
-	_ui_paint_button(pause_btn, Color(UI_NAVY, 0.85), Color.WHITE, 20)
+	_ui_paint_button(pause_btn, Color(0.32, 0.18, 0.62, 0.92), Color.WHITE, 36)
 	pause_btn.visible = false
 	pause_btn.pressed.connect(_on_pause_pressed)
 	layer.add_child(pause_btn)
@@ -1352,7 +1402,7 @@ func _build_ui() -> void:
 func _update_menu_info() -> void:
 	if not menu_info:
 		return
-	menu_info.text = "Como jogar: deslize para trocar de pista, para cima para pular e para baixo para deslizar.\nPersonagem bloqueado: toque no cartão ou compre na Loja com as moedas guardadas."
+	menu_info.text = "Como jogar: deslize para trocar de pista, para cima para pular e para baixo para deslizar.\nToque em Personagens para ver os bloquinhos, comprar e equipar com as moedas guardadas."
 	if ui_best_label:
 		ui_best_label.text = "Recorde: %s m" % _ui_num(best)
 	if ui_bank_label:
@@ -1381,7 +1431,7 @@ func _update_hud() -> void:
 			ui_record_pill.visible = false
 	ui_coin_label.text = _ui_num(coins)
 	ui_dist_label.text = "%s m" % _ui_num(int(distance))
-	hud.text = "%s pts" % _ui_num(int(score))
+	hud.text = "SCORE %s" % _ui_num(int(score))
 	if coins > ui_last_coins and started and ui_coin_pill:
 		if ui_coin_tween and ui_coin_tween.is_valid():
 			ui_coin_tween.kill()
@@ -1438,7 +1488,7 @@ func _start_run() -> void:
 	lane = 1
 	velocity_y = 0.0
 	sliding = 0.0
-	speed = 15.0
+	speed = 10.5
 	distance = 0.0
 	coins = 0
 	score = 0.0
@@ -1450,14 +1500,19 @@ func _start_run() -> void:
 	invuln_t = 0.0
 	revived = false
 	alive = true
+	scenario = 3
+	_apply_scenario(3)
+	if sun_disc: sun_disc.visible = true
+	if sun_halo: sun_halo.visible = true
 	if not music_player.playing:
 		music_player.play()
 	started = true
-	spawn_timer = 0.8
+	spawn_timer = 1.7 # primeiro obstaculo so depois de respirar
 	player.position = Vector3.ZERO
 	player.rotation = Vector3.ZERO
 	player.scale = Vector3.ONE
 	menu.visible = false
+	if char_screen: char_screen.visible = false
 	gameover.visible = false
 	paused = false
 	pause_btn.visible = true
@@ -1472,8 +1527,6 @@ func _start_run() -> void:
 	input_buffer = ""
 	buffer_t = 0.0
 	touch_index = -1
-	chaser_t = 3.2
-	chaser.visible = true
 	_update_hud()
 
 func _hit() -> void:
@@ -1496,7 +1549,7 @@ func _hit() -> void:
 		anim_stumble_dur = 0.55
 		anim_stumble_t = 0.0
 		shake = 0.45
-		speed = maxf(speed * 0.55, 13.0)
+		speed = maxf(speed * 0.62, 9.5)
 		sfx.crash.play()
 		Input.vibrate_handheld(120)
 		_fx_hitstop()
@@ -1516,7 +1569,6 @@ func _die() -> void:
 		CHARACTERS[character].name, int(distance), coins, best, prog_summary]
 	gameover.visible = true
 	pause_btn.visible = false
-	chaser.visible = false
 
 func _spawn_row() -> void:
 	_rows_since_power += 1
@@ -1550,11 +1602,13 @@ func _spawn_row() -> void:
 	# espaçamento ate a proxima fileira: metros base OU tempo de reacao
 	var nxt: Dictionary = _pattern_queue[0]
 	var react := maxf(float(row.react), _transition_react(row, nxt))
-	var base_gap := float(row.gap) * (1.0 - _tier() * 0.05)
+	# Tempo de reacao generoso no comeco (x1,5), normalizando com a distancia.
+	react *= lerpf(1.5, 1.0, clampf(distance / 1100.0, 0.0, 1.0))
+	var base_gap := float(row.gap) * lerpf(1.3, 0.92, clampf(distance / 1600.0, 0.0, 1.0))
 	_next_spawn_gap = maxf(base_gap, speed * react)
 	if has_bus:
 		_next_spawn_gap = maxf(_next_spawn_gap, 11.5 + speed * 0.7)
-	_next_spawn_gap = minf(_next_spawn_gap, 40.0)
+	_next_spawn_gap = minf(_next_spawn_gap, 46.0)
 
 func _animate_player(delta: float) -> void:
 	anim_t += delta
@@ -1563,7 +1617,7 @@ func _animate_player(delta: float) -> void:
 		# Passos/s = taxa/PI (2 passos por ciclo de 2*PI). Amplitude cresce
 		# com a velocidade (speed_b abaixo), frequência quase não.
 		run_time += delta * minf(RUN_RATE_BASE
-			+ maxf(speed - 15.0, 0.0) * RUN_RATE_PER_SPEED, RUN_RATE_MAX)
+			+ maxf(speed - 10.5, 0.0) * RUN_RATE_PER_SPEED, RUN_RATE_MAX)
 	var p := run_time
 	var grounded := player.position.y <= 0.04 and velocity_y <= 0.1
 	var airborne := not grounded
@@ -1615,7 +1669,7 @@ func _animate_player(delta: float) -> void:
 	var ab := anim_air_blend
 	var sb := anim_slide_blend
 	var fall_b := clampf(-velocity_y / 12.0, 0.0, 1.0)
-	var speed_b := clampf((speed - 15.0) / 21.0, 0.0, 1.0)
+	var speed_b := clampf((speed - 10.5) / 19.5, 0.0, 1.0)
 	# C3: troca de faixa — roll até 0,42 rad (24°), yaw até 0,45, ambos
 	# suavizados p/ não dar snap no swipe. lane_b alimenta o braço externo.
 	var lane_dx: float = LANES[lane] - player.position.x
@@ -1633,181 +1687,67 @@ func _animate_player(delta: float) -> void:
 	anim_yaw = lerpf(anim_yaw, clampf(lane_dx * 0.2, -LANE_YAW_MAX, LANE_YAW_MAX),
 		minf(delta * 12.0, 1.0))
 
-	# ---- membros: idle -> corrida -> ar -> deslize -> tropeço ----
+	# ---- bloquinho: quique, squash, pezinhos, bracinhos, acessorio ----
+	var body := _bp("body")
+	var rig := _bp("rig")
+	var bounce := absf(sin(p)) * 0.11 * rb * (1.0 - ab) * (1.0 - sb)
+	var idle_bob := sin(anim_t * 2.0) * 0.025 * (1.0 - rb)
+	body.position.y = 0.16 + bounce + idle_bob - sb * 0.34 - land_b * 0.06 \
+		+ rec_b * 0.04
+	# Squash da corrida sincronizado com o quique + pouso/deslize/ar
+	var run_squash := cos(p * 2.0) * 0.055 * rb * (1.0 - ab) * (1.0 - sb)
+	var stretch := clampf(absf(velocity_y) * 0.008, 0.0, 0.13) * ab \
+		+ land_recover * 0.03 + rec_b * 0.04
+	var sy := 1.0 + run_squash + stretch - land_b * 0.16 - sb * 0.46 \
+		- st_b * 0.1 + sin(anim_t * 2.0) * 0.015 * (1.0 - rb)
+	var sxz := 1.0 - run_squash * 0.7 - stretch * 0.55 + land_b * 0.11 \
+		+ sb * 0.3 + st_b * 0.08
+	body.scale = Vector3(sxz, sy, sxz)
+	# Inclinacao: corrida p/ frente, deslize deita, tropeco balanca,
+	# troca de faixa inclina p/ lado (roll) e gira um pouco (yaw)
+	body.rotation = Vector3(
+		-0.1 * rb + ab * lerpf(-0.16, 0.22, fall_b) + sb * 0.42 \
+			+ st_b * 0.3 - land_b * 0.1,
+		-anim_yaw * 0.8 + sin(p) * 0.07 * rb + st_b * 0.35 \
+			+ sin(anim_t * 0.7) * 0.12 * (1.0 - rb),
+		anim_roll * 0.85 + sin(p) * 0.045 * rb + st_b * 0.4)
+	rig.position.y = 0.0
+	rig.scale = Vector3.ONE
+	rig.rotation = Vector3.ZERO
+	player.rotation.x = 0.0
+	player.rotation.z = anim_roll * 0.35 + st_b * 0.12
+	# Pezinhos alternados; no ar recolhem; deslizando vao p/ frente
 	for side in [-1, 1]:
 		var ph := p + (0.0 if side < 0 else PI)
-		var s := sin(ph)
-		# Perna (C8: amplitude um pouco maior p/ ler a 13–16% da tela;
-		# cresce com speed_b já que a frequência tem teto, C4)
-		var thigh := lerpf(0.06 * side, s * (0.98 + speed_b * 0.18), rb)
-		var knee := lerpf(-0.1, -(0.22 + 1.1 * pow(maxf(0.0, cos(ph)), 1.6)
-			+ 0.3 * pow(maxf(0.0, s), 3.0)), rb)
-		var shoe_r := lerpf(0.0, -thigh * 0.55 - knee * 0.35
-			+ 0.3 * pow(maxf(0.0, -s), 2.0), rb)
-		# Ar (C6): subindo = joelho da frente alto, perna de trás estendida;
-		# caindo = as duas se preparam p/ pousar. Subida e queda se distinguem
-		# numa screenshot só pelas pernas.
-		var air_thigh := lerpf(0.95 if side < 0 else -0.65,
-			0.48 if side < 0 else -0.02, fall_b)
-		var air_knee := lerpf(-1.28 if side < 0 else -0.28,
-			-0.68 if side < 0 else -0.48, fall_b)
-		thigh = lerpf(thigh, air_thigh, ab)
-		knee = lerpf(knee, air_knee, ab)
-		shoe_r = lerpf(shoe_r, 0.25, ab)
-		# Deslize (C6/C8): uma perna estendida p/ frente, outra dobrada —
-		# silhueta de "escorregão", não de agachamento.
-		thigh = lerpf(thigh, 1.38 if side < 0 else 1.02, sb)
-		knee = lerpf(knee, -0.1 if side < 0 else -0.95, sb)
-		shoe_r = lerpf(shoe_r, 0.55 if side < 0 else 0.2, sb)
-		# Tropeço (C6/C8): passo travado assimétrico.
-		thigh = lerpf(thigh, 0.85 if side < 0 else -0.55, st_b)
-		knee = lerpf(knee, -1.05 if side < 0 else -0.3, st_b)
-		knee -= land_b * 0.7
-		thigh += land_b * 0.3
-		var leg := _bp("leg%d" % side)
-		leg.rotation = Vector3(thigh, 0.0, side * lerpf(0.03, 0.24, sb))
-		_bp("knee%d" % side).rotation.x = knee
-		_bp("shoe%d" % side).rotation.x = shoe_r
-		# Braço em oposição à perna do mesmo lado, cotovelo com atraso
-		var arm_r := lerpf(sin(anim_t * 1.6 + side) * 0.07, -s * 0.85 - 0.08, rb)
-		var elbow := lerpf(0.28, 0.88 - 0.34 * sin(ph - 0.5), rb)
-		# Ar (C6): subindo braços p/ cima abertos (2,55); caindo abrem em
-		# "asa" p/ frear (1,80 + oscilação). Antes do ápice pelo blend k18.
-		arm_r = lerpf(arm_r, lerpf(2.55, 1.8, fall_b)
-			+ sin(anim_t * 10.0 + side * 2.0) * 0.14 * fall_b, ab)
-		elbow = lerpf(elbow, lerpf(0.28, 0.58, fall_b), ab)
-		# Deslize: braços p/ trás apoiando, abertos.
-		arm_r = lerpf(arm_r, -1.18 if side < 0 else -0.88, sb)
-		elbow = lerpf(elbow, 0.18, sb)
-		# Tropeço: um braço voa p/ cima, outro p/ trás (moinho travado).
-		arm_r = lerpf(arm_r, 2.7 if side < 0 else -1.35, st_b)
-		elbow = lerpf(elbow, 0.35 if side < 0 else 0.9, st_b)
-		arm_r -= land_b * 0.45
-		elbow += land_b * 0.35
-		var arm_z: float = side * lerpf(lerpf(0.16, 0.1, rb),
-			lerpf(0.7, 0.95, fall_b), ab) + side * sb * 0.38 + side * st_b * 0.55
-		# C3: braço do lado externo (contrário ao movimento) abre +0,35 rad
-		# durante a troca e volta; o interno recolhe um pouco.
-		if lane_dir != 0:
-			var lane_arm := anim_lane_b * (1.0 - ab * 0.5) * (1.0 - sb) \
-				* (1.0 - st_b)
-			if side == -lane_dir:
-				arm_z += side * 0.35 * lane_arm
-			else:
-				arm_z -= side * 0.12 * lane_arm
+		var foot := _bp("foot%d" % side)
+		var lift := maxf(sin(ph), 0.0) * 0.17 * rb * (1.0 - ab) * (1.0 - sb)
+		foot.position = Vector3(side * 0.25,
+			0.1 + lift + ab * 0.16 - sb * 0.02,
+			sin(ph) * 0.2 * rb * (1.0 - ab) - sb * 0.42 - ab * 0.08)
+		foot.rotation.x = -cos(ph) * 0.55 * rb + sb * 0.5 + ab * 0.4
+		# Bracinhos em oposicao; no ar abrem p/ cima; deslize p/ tras
 		var arm := _bp("arm%d" % side)
-		arm.rotation = Vector3(arm_r, 0.0, arm_z)
-		_bp("elbow%d" % side).rotation.x = elbow
-		# Orelha, mecha lateral e cordão do capuz (secundário, C7: ×0,70
-		# nas oscilações e no lag; pose base mantida)
-		var ear := _bp("ear%d" % side)
-		ear.rotation = Vector3(-0.06
-			+ (sin(p * 2.0 + side) * 0.07 * rb + anim_lag * 0.45) * SECONDARY_AMP,
-			0.0, -side * 0.22 + sin(p + side * 1.7) * 0.05 * rb * SECONDARY_AMP)
-		var lock := _bp("lock%d" % side)
-		lock.rotation = Vector3(-0.12 * rb
-			+ (sin(p * 1.3 + side * 2.1) * 0.12 * rb
-			+ anim_lag * 0.55) * SECONDARY_AMP,
-			0.0, side * (0.06 + absf(sin(p)) * 0.08 * rb * SECONDARY_AMP))
-		_bp("string%d" % side).rotation.x = lerpf(0.05,
-			-0.32 + sin(p - 0.8 + side) * 0.3 * SECONDARY_AMP, rb) \
-			+ anim_lag * 0.7 * SECONDARY_AMP
-
-	# ---- tronco, quadril, cabeça ----
-	var hips := _bp("hips")
-	# Deslize abaixa o quadril de verdade (0,92 -> 0,56), não só inclina o rig:
-	# altura total cai p/ ~45% do normal (era ~68%).
-	hips.position.y = 0.92 - sb * 0.36 - land_b * 0.09 - st_b * 0.1 \
-		+ rec_b * 0.04
-	hips.rotation = Vector3(lerpf(0.0, -0.06, rb) + sb * 0.12 + st_b * 0.18,
-		-sin(p) * 0.12 * rb * (1.0 - sb) + sb * 0.24 + st_b * 0.38,
-		sin(p) * 0.05 * rb - anim_roll * 0.15)
-	var spine := _bp("spine")
-	spine.rotation = Vector3(
-		lerpf(sin(anim_t * 1.8) * 0.03, -0.18 - speed_b * 0.1, rb)
-			+ ab * lerpf(0.06, -0.2, fall_b) + sb * 0.32 + land_b * 0.22
-			- rec_b * 0.14 - st_b * 0.48,
-		sin(p) * 0.15 * rb * (1.0 - sb) + st_b * 0.3,
-		sin(p) * 0.06 * rb + anim_roll * 0.35)
-	var breath := 1.0 + sin(anim_t * 1.8) * 0.018 * (1.0 - rb)
-	spine.scale = Vector3(breath, 1.0, breath)
-	var head := _bp("head")
-	head.rotation = Vector3(
-		lerpf(sin(anim_t * 0.9) * 0.05, 0.14, rb)
-			+ ab * lerpf(0.14, -0.18, fall_b) - sb * 0.55 - land_b * 0.14
-			+ st_b * 0.42 - rec_b * 0.08,
-		-sin(p) * 0.08 * rb - anim_yaw * 0.7
-			+ sin(anim_t * 0.6) * 0.14 * (1.0 - rb) + st_b * 0.35,
-		sin(p) * 0.04 * rb - anim_roll * 0.45)
-	# Piscar
+		var swing := -sin(ph) * 0.75 * rb
+		var arm_x := lerpf(swing, lerpf(2.4, 1.7, fall_b), ab)
+		arm_x = lerpf(arm_x, -1.05, sb)
+		arm_x = lerpf(arm_x, 2.6 if side < 0 else -1.3, st_b)
+		var arm_z: float = side * (0.38 + ab * 0.55 + sb * 0.4 + st_b * 0.5)
+		if lane_dir != 0:
+			var lane_arm := anim_lane_b * (1.0 - ab * 0.5) * (1.0 - sb) * (1.0 - st_b)
+			arm_z += side * (0.4 if side == -lane_dir else -0.15) * lane_arm
+		arm.rotation = Vector3(arm_x, 0.0, arm_z)
+	# Acessorio com movimento secundario (atraso elastico)
+	var acc := _bp("acc")
+	acc.rotation = Vector3(
+		(sin(p * 2.0 - 0.9) * 0.09 * rb + anim_lag * 0.55) * SECONDARY_AMP,
+		0.0,
+		(sin(p - 0.7) * 0.08 * rb + anim_roll * 0.3) * SECONDARY_AMP)
+	acc.position.y = 1.16 + sin(p * 2.0 - 1.1) * 0.03 * rb
+	# Piscar (e apertar o olho no tropeco)
 	var blink := 0.12 if fmod(anim_t, 3.7) < 0.09 else 1.0
+	blink = minf(blink, 1.0 - st_b * 0.55)
 	for side in [-1, 1]:
 		_bp("eye%d" % side).scale.y = blink
-
-	# ---- rig: bob, squash & stretch, deslize, giro de pista ----
-	var rig := _bp("rig")
-	var bob := absf(sin(p)) * (0.07 + speed_b * 0.02) * rb * (1.0 - ab) \
-		* (1.0 - sb) * (1.0 - st_b * 0.7)
-	bob += sin(anim_t * 1.8) * 0.02 * (1.0 - rb)
-	rig.position.y = bob - sb * 0.18 - land_b * 0.07 - st_b * 0.06 \
-		+ rec_b * 0.05 + land_recover * 0.03
-	# C5: stretch no ar máx. 6% (era 9%); squash de pouso 13% (era 20% no
-	# rig SOMADO a 16% no player = ~33% — o do player sai no Bloco 4).
-	# sxz compensa ~0,7 do sy (volume), proporcional.
-	var stretch := clampf(absf(velocity_y) * 0.0045, 0.0, AIR_STRETCH_MAX) * ab \
-		+ land_recover * 0.025 + rec_b * 0.035
-	var sy := 1.0 + stretch - land_b * LAND_SQUASH - sb * 0.12 - st_b * 0.06
-	var sxz := 1.0 - stretch * 0.55 + land_b * 0.09 + sb * 0.05 + st_b * 0.04
-	rig.scale = Vector3(sxz, sy, sxz)
-	rig.rotation = Vector3(sb * 0.52 + st_b * 0.22, -anim_yaw + sb * 0.12, 0.0)
-	player.rotation.x = 0.0
-	player.rotation.z = anim_roll + st_b * 0.16
-
-	# ---- cachecol, cauda, cabelo traseiro, mochila, chaveiro (C7: −30%) ----
-	# O vento base (pose) fica; oscilação e lag multiplicam por SECONDARY_AMP.
-	var wind := rb * (0.22 + speed_b * 0.2)
-	var scarf := _bp("scarf")
-	scarf.rotation = Vector3(lerpf(0.5, -0.1 - wind, rb)
-		+ (sin(p * 1.4) * 0.2 * rb + anim_lag * 0.85) * SECONDARY_AMP,
-		sin(p * 0.9) * 0.14 * rb * SECONDARY_AMP, 0.0)
-	_bp("scarf2").rotation = Vector3((1.0 - rb) * 0.3
-		+ (sin(p * 1.4 - 0.9) * 0.3 * rb + anim_lag * 0.6) * SECONDARY_AMP,
-		sin(p * 0.9 - 0.7) * 0.2 * rb * SECONDARY_AMP, 0.0)
-	_bp("scarf3").rotation = Vector3((1.0 - rb) * 0.25
-		+ (sin(p * 1.4 - 1.8) * 0.38 * rb + anim_lag * 0.45) * SECONDARY_AMP,
-		sin(p * 0.9 - 1.4) * 0.26 * rb * SECONDARY_AMP, 0.0)
-	_bp("scarf_b").rotation = Vector3(lerpf(0.55, -0.06 - wind * 0.8, rb)
-		+ (sin(p * 1.4 + 1.2) * 0.24 * rb + anim_lag * 0.8) * SECONDARY_AMP,
-		sin(p * 0.9 + 1.0) * 0.18 * rb * SECONDARY_AMP, 0.0)
-	var tail_curve := [0.3, 0.02, -0.4]
-	for i in range(3):
-		var seg := _bp("tail%d" % (i + 1))
-		seg.rotation = Vector3(tail_curve[i] - wind * 0.5
-			+ (sin(p * 1.2 - i * 0.8) * 0.12 * rb
-			+ anim_lag * 0.4) * SECONDARY_AMP,
-			(sin(p - i * 0.85) * (0.16 + i * 0.07) * rb
-			+ sin(anim_t * 1.4 - i) * 0.1 * (1.0 - rb)) * SECONDARY_AMP, 0.0)
-	var hair_back: Array = body_parts["hair_back"]
-	for i in range(hair_back.size()):
-		(hair_back[i] as Node3D).rotation.x = -0.08 - wind * 0.6 \
-			+ (sin(p * 1.3 + i * 0.9) * 0.1 * rb
-			+ anim_lag * 0.5) * SECONDARY_AMP
-	var pack := _bp("backpack_group")
-	pack.position.y = 0.18 + sin(p * 2.0 - 0.9) * 0.021 * rb - land_b * 0.04
-	pack.rotation.x = (sin(p - 0.9) * 0.06 * rb + anim_lag * 0.25) \
-		* SECONDARY_AMP
-	_bp("charm").rotation = Vector3(
-		(sin(p * 1.6 - 1.4) * 0.45 * rb + anim_lag * 0.8) * SECONDARY_AMP,
-		0.0, sin(p * 1.3 - 1.0) * 0.35 * rb * SECONDARY_AMP)
-
-
-
-
-## ----------------------------------------------------------------------------
-## BLOCO 5 — _jump E _slide
-## Substitui as linhas 1789–1806 do main.gd (as duas funções inteiras).
-## _move muda no Bloco 7 (easing da troca de faixa).
-## ----------------------------------------------------------------------------
 
 func _process(delta: float) -> void:
 	var real_delta := delta / maxf(Engine.time_scale, 0.001)
@@ -1855,7 +1795,7 @@ func _process(delta: float) -> void:
 		_animate_player(delta)
 		_update_camera(delta)
 		return
-	speed = minf(speed + delta * 0.4, 36.0)
+	speed = minf(speed + delta * (0.16 + clampf(distance / 2500.0, 0.0, 1.0) * 0.1), 30.0) # rampa suave
 	distance += speed * delta
 	score += speed * delta * (2.0 if multi_t > 0.0 else 1.0)
 	magnet_t = maxf(magnet_t - delta, 0.0)
@@ -1868,15 +1808,7 @@ func _process(delta: float) -> void:
 	if buffer_t <= 0.0:
 		input_buffer = ""
 	player.visible = invuln_t <= 0.0 or int(invuln_t * 10.0) % 2 == 0
-	if stumble_cd > 4.6:
-		chaser_t = maxf(chaser_t, 2.2)
-	chaser_t = maxf(chaser_t - delta, 0.0)
-	chaser.visible = chaser_t > 0.0
-	if chaser.visible:
-		chaser.position.x = lerpf(chaser.position.x, player.position.x * 0.85, minf(delta * 5.0, 1.0))
-		chaser.position.z = lerpf(chaser.position.z, 1.9 if chaser_t > 1.2 else 3.1, minf(delta * 2.2, 1.0))
-		chaser.position.y = absf(sin(run_time * 1.15)) * 0.12
-	var new_scenario := int(distance / 600.0) % 3
+	var new_scenario: int = [3, 0, 1, 2][int(distance / 600.0) % 4]
 	if new_scenario != scenario:
 		scenario = new_scenario
 		_apply_scenario(scenario)
@@ -2155,6 +2087,20 @@ void fragment() {
 
 func _apply_scenario(idx: int) -> void:
 	var p: Dictionary = SCENARIOS[idx]
+	# Estrada/laterais acompanham a zona: doce = chocolate/rosa/pastel.
+	if road_ref:
+		if idx == 3:
+			road_ref.material_override = _tex_mat("res://assets/road_candy.png", Vector3(1, 22, 1))
+			for w in walk_refs:
+				(w as MeshInstance3D).material_override = _tex_mat("res://assets/sidewalk_candy.png", Vector3(1, 30, 1))
+			base_ref.material_override = _mat(Color(0.92, 0.62, 0.74), 0.0, 0.0, 0.0)
+		else:
+			road_ref.material_override = _tex_mat("res://assets/road_v3.png", Vector3(1, 20, 1))
+			for w in walk_refs:
+				(w as MeshInstance3D).material_override = _tex_mat("res://assets/sidewalk_v3.png", Vector3(1, 68, 1))
+			base_ref.material_override = _mat(Color(0.14, 0.26, 0.22), 0.0, 0.0, 0.0)
+	for c in candy_props:
+		(c as Node3D).visible = idx == 3
 	if _scenario_tween and _scenario_tween.is_valid():
 		_scenario_tween.kill()
 	var tw := create_tween().set_parallel(true)
@@ -2520,66 +2466,29 @@ func _make_street_detail(z: float) -> Node3D:
 	return root
 
 func _build_background() -> void:
+	# Fundo limpo e fofo: colinas pastel, casinhas baixas ao longe, sol e
+	# nuvens. Sem skyline, montanha, roda-gigante nem passaro poluindo.
 	var root := Node3D.new()
 	add_child(root)
 	var det: Array = []
 	var lit: Array = []
-	var mid_a := Color(0.3, 0.38, 0.66)
-	var mid_b := Color(0.42, 0.36, 0.68)
-	# Camada 2: fileiras laterais medias fechando as bordas.
+	var hill_cols := [Color(0.55, 0.82, 0.68), Color(0.94, 0.66, 0.78), Color(0.66, 0.72, 0.94)]
+	for i in range(7):
+		var hx := -72.0 + float(i) * 24.0
+		_msph(det, Vector3(hx, -3.0, -118.0 - float(i % 2) * 14.0),
+			17.0 + float(i % 3) * 3.0, hill_cols[i % 3], Vector3(1.25, 0.52, 0.8))
+	var house_cols := [Color(1.0, 0.82, 0.88), Color(0.80, 0.94, 0.88),
+		Color(0.86, 0.88, 1.0), Color(1.0, 0.90, 0.76)]
 	for side in [-1, 1]:
-		for i in range(10):
-			var bz := -14.0 - i * 12.0 + rng.randf_range(-2.5, 2.5)
-			var bx: float = side * rng.randf_range(20.0, 31.0)
-			var bh := rng.randf_range(11.0, 24.0)
-			var col := mid_a.lerp(mid_b, rng.randf())
-			_mb(det, Vector3(bx, bh * 0.5, bz), Vector3(10.0, bh, 10.0), col)
-			_mb(det, Vector3(bx, bh + 0.6, bz), Vector3(6.0, 1.2, 6.0),
-				col.darkened(0.14))
-			# Copa sakura entre os predios medios.
-			if i % 2 == 0:
-				_msph(det, Vector3(side * 16.5, rng.randf_range(4.5, 6.5), bz + 5.0),
-					rng.randf_range(2.6, 3.6), SAKURA_SHADE.darkened(0.12),
-					Vector3(1.15, 0.8, 1.15))
-			for ry in range(int(bh / 2.8)):
-				for cz in range(4):
-					if rng.randf() < 0.2:
-						_mb(lit, Vector3(bx - side * 5.06, 2.4 + ry * 2.8,
-							bz - 3.0 + cz * 2.0), Vector3(0.1, 0.78, 0.55),
-							Color(1.0, 0.82, 0.52))
-	# Camada 3: skyline distante.
-	var x := -78.0
-	while x < 78.0:
-		var bw := rng.randf_range(6.0, 11.0)
-		var bh2 := rng.randf_range(14.0, 34.0) * (1.0 - absf(x) / 200.0)
-		var bz2 := -128.0 + rng.randf_range(-7.0, 7.0)
-		var col2 := mid_a.lerp(mid_b, rng.randf()).lightened(0.08)
-		_mb(det, Vector3(x + bw * 0.5, bh2 * 0.5, bz2), Vector3(bw, bh2, 8.0), col2)
-		_mb(det, Vector3(x + bw * 0.5, bh2 + 0.7, bz2),
-			Vector3(bw * 0.55, 1.4, 5.0), col2.darkened(0.12))
-		if rng.randf() < 0.4:
-			_mb(det, Vector3(x + bw * 0.5, bh2 + 3.2, bz2),
-				Vector3(0.22, 5.0, 0.22), col2.darkened(0.2))
-			_msph(lit, Vector3(x + bw * 0.5, bh2 + 5.8, bz2), 0.32,
-				Color(1.0, 0.32, 0.32))
-		for cx in range(int(bw / 1.7)):
-			for ry2 in range(int(bh2 / 2.6)):
-				if rng.randf() < 0.24:
-					_mb(lit, Vector3(x + 1.1 + cx * 1.7, 2.2 + ry2 * 2.6,
-						bz2 + 4.06), Vector3(0.55, 0.78, 0.1),
-						Color(1.0, 0.82, 0.52))
-		x += bw + rng.randf_range(0.5, 2.5)
-	# Montanhas com neve, fundidas nos mesmos arrays.
-	var mounts := [[-62.0, -162.0, 46.0, 26.0], [-16.0, -172.0, 54.0, 33.0],
-		[32.0, -166.0, 49.0, 29.0], [72.0, -156.0, 40.0, 22.0]]
-	for m in mounts:
-		_mcyl(det, Vector3(m[0], m[3] * 0.5 - 1.5, m[1]), 0.6, m[2], m[3],
-			Color(0.36, 0.44, 0.72))
-		_mcyl(det, Vector3(m[0], m[3] - 1.5 - m[3] * 0.17, m[1]),
-			0.5, m[2] * 0.33, m[3] * 0.34, Color(0.94, 0.92, 1.0))
+		for i in range(5):
+			var hx2: float = side * (26.0 + float(i) * 4.5)
+			var hz := -34.0 - float(i) * 19.0
+			var hc: Color = house_cols[(i + (1 if side > 0 else 0)) % house_cols.size()]
+			_mb(det, Vector3(hx2, 2.1, hz), Vector3(6.5, 4.2, 6.0), hc)
+			_mcyl(det, Vector3(hx2, 5.3, hz), 0.2, 5.2, 2.4, hc.darkened(0.22))
+			_mb(lit, Vector3(hx2 - side * 3.28, 2.3, hz), Vector3(0.1, 1.1, 1.1), Color(1.0, 0.92, 0.65))
 	_merged(root, det, false, 420.0, false)
 	_merged(root, lit, true, 420.0, false)
-	# Sol + 1 halo (sem outline).
 	sun_disc = _blob(root, 6.0, Vector3(-28, 50, -152), Color(1.0, 0.88, 0.55),
 		Vector3.ONE, 2.2, false)
 	sun_disc.material_override = _mat(Color(1.0, 0.88, 0.55), 2.2, 0.0, 0.0)
@@ -2597,7 +2506,6 @@ func _build_background() -> void:
 	halo.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	root.add_child(halo)
 	sun_halo = halo
-	# Nuvens anime: 2 camadas fundidas que derivam (clouds do _process).
 	for layer in range(2):
 		var cloud := Node3D.new()
 		cloud.position = Vector3(0, 0, -78.0 - layer * 34.0)
@@ -2613,62 +2521,9 @@ func _build_background() -> void:
 					rng.randf_range(-0.7, 0.7)), pr, Color(1.0, 0.99, 1.0),
 					Vector3(1.35, 0.52, 0.85))
 				_msph(carr, Vector3(px, cy3 - 0.55, 0.25), pr * 0.92,
-					Color(0.78, 0.8, 0.96), Vector3(1.35, 0.42, 0.85))
+					Color(0.98, 0.86, 0.92), Vector3(1.35, 0.42, 0.85))
 		_merged(cloud, carr, true, 420.0, false)
 		clouds.append(cloud)
-	# Roda-gigante: pernas fundidas + roda assada em 2 draws (gira no _process).
-	var wheel_root := Node3D.new()
-	wheel_root.position = Vector3(27, 21, -130)
-	root.add_child(wheel_root)
-	var legs: Array = []
-	_mb(legs, Vector3(-4.6, -9.5, 0), Vector3(0.55, 21.0, 0.55),
-		Color(0.42, 0.38, 0.68), 0.42)
-	_mb(legs, Vector3(4.6, -9.5, 0), Vector3(0.55, 21.0, 0.55),
-		Color(0.42, 0.38, 0.68), -0.42)
-	_merged(wheel_root, legs, false, 420.0, false)
-	wheel = Node3D.new()
-	wheel_root.add_child(wheel)
-	var wdet: Array = []
-	var wlit: Array = []
-	for i in range(36):   # aro em segmentos fundidos
-		var ang := TAU * float(i) / 36.0
-		_mb(wdet, Vector3(cos(ang) * 11.0, sin(ang) * 11.0, 0),
-			Vector3(0.34, 2.0, 0.34), Color(0.85, 0.42, 0.66), ang)
-	for i in range(8):
-		_mb(wdet, Vector3.ZERO, Vector3(0.28, 21.4, 0.28),
-			Color(0.68, 0.62, 0.9), float(i) * PI / 8.0)
-	var cabin_cols := [Color(0.9, 0.36, 0.42), Color(0.24, 0.66, 0.92),
-		Color(0.94, 0.72, 0.2), Color(0.36, 0.82, 0.44), Color(0.7, 0.44, 0.9)]
-	for i in range(12):
-		var ang2 := TAU * float(i) / 12.0
-		var cp := Vector3(cos(ang2) * 11.0, sin(ang2) * 11.0, 0)
-		_mb(wdet, cp, Vector3(1.8, 1.55, 1.45), cabin_cols[i % cabin_cols.size()])
-		_mb(wlit, cp + Vector3(0, 0.95, 0), Vector3(1.5, 0.35, 1.2),
-			Color(1.0, 0.9, 0.6))
-	_mcyl(wlit, Vector3.ZERO, 1.15, 1.15, 0.9, Color(0.94, 0.74, 0.28),
-		Vector3(PI * 0.5, 0, 0))
-	_merged(wheel, wdet, false, 420.0, false)
-	_merged(wheel, wlit, true, 420.0, false)
-	# Passaros: 1 draw cada (asa bate pelo scale.y no _process - ajustar
-	# o trecho dos birds p/ bird.scale.y = 1.0 + flap * 0.35; wl/wr saem).
-	for i in range(4):
-		var bird := Node3D.new()
-		bird.position = Vector3(rng.randf_range(-34, 30),
-			rng.randf_range(14, 23), rng.randf_range(-78, -42))
-		bird.rotation.y = -1.35
-		root.add_child(bird)
-		var barr: Array = []
-		var bc := Color(0.12, 0.14, 0.26)
-		_msph(barr, Vector3.ZERO, 0.22, bc, Vector3(0.7, 0.6, 1.7))
-		_mb(barr, Vector3(-0.55, 0.1, 0), Vector3(1.0, 0.06, 0.36), bc, 0.4)
-		_mb(barr, Vector3(0.55, 0.1, 0), Vector3(1.0, 0.06, 0.36), bc, -0.4)
-		_merged(bird, barr, false, 160.0, false)
-		birds.append({node = bird, wl = bird, wr = bird,
-			speed = rng.randf_range(1.3, 2.3), phase = rng.randf() * TAU})
-
-# ---------- 5) moeda 1 draw (B6) ----------
-# Substitui _spawn_coin inteira. Disco dourado + miolo claro fundidos
-# num ArrayMesh compartilhado, material emissivo unico, sem outline.
 
 func _pivot(parent: Node3D, pos: Vector3) -> Node3D:
 	var n := Node3D.new()
@@ -3244,9 +3099,10 @@ func _row(cells: Array, gap: float, react: float, coin_mode := "", coin_lane := 
 		free = f, power = power}
 
 func _tier() -> int:
-	if distance < 250.0: return 0
-	if distance < 700.0: return 1
-	if distance < 1500.0: return 2
+	# Dificuldade sobe devagar: comeco facil e justo, aperto so bem depois.
+	if distance < 450.0: return 0
+	if distance < 1100.0: return 1
+	if distance < 2100.0: return 2
 	return 3
 
 func _near_lane() -> int:
@@ -3794,14 +3650,14 @@ func _build_hud(layer: CanvasLayer) -> void:
 	top.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	top.add_theme_constant_override("separation", 12)
 	ui_hud_root.add_child(top)
-	ui_coin_pill = _ui_pill(top, Color(0.35, 0.24, 0.04, 0.88), 13, 8)
+	ui_coin_pill = _ui_pill(top, Color(0.32, 0.18, 0.62, 0.92), 13, 8)
 	var coin_row := HBoxContainer.new()
 	coin_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	coin_row.add_theme_constant_override("separation", 10)
 	ui_coin_pill.add_child(coin_row)
 	_ui_coin_dot(coin_row, 32)
 	ui_coin_label = _label(coin_row, "0", 34, Color(1.0, 0.92, 0.6))
-	var dist_pill := _ui_pill(top, Color(UI_NAVY, 0.85), 13, 8)
+	var dist_pill := _ui_pill(top, Color(0.32, 0.18, 0.62, 0.92), 13, 8)
 	var dist_row := HBoxContainer.new()
 	dist_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	dist_row.add_theme_constant_override("separation", 10)
@@ -3812,13 +3668,13 @@ func _build_hud(layer: CanvasLayer) -> void:
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	top.add_child(spacer)
-	var pts_pill := _ui_pill(top, Color(0.3, 0.16, 0.52, 0.88), 13, 8)
+	var pts_pill := _ui_pill(top, Color(0.32, 0.18, 0.62, 0.92), 13, 8)
 	var pts_row := HBoxContainer.new()
 	pts_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	pts_row.add_theme_constant_override("separation", 10)
 	pts_pill.add_child(pts_row)
 	_ui_dot(pts_row, Color(0.78, 0.5, 1.0), 27)
-	hud = _label(pts_row, "0 pts", 34)
+	hud = _label(pts_row, "SCORE 0", 34)
 	# Poderes ativos, com barrinha de tempo
 	var powers := VBoxContainer.new()
 	powers.offset_left = 20
@@ -3974,52 +3830,167 @@ func _build_menu(layer: CanvasLayer) -> void:
 	menu.visibility_changed.connect(_on_menu_visibility_changed)
 	_on_menu_shown()
 
+
 func _build_char_page(content: Control) -> void:
-	var page := CenterContainer.new()
+	# Aba Personagens: resumo do equipado + abre a tela cheia de personagens.
+	var page := HBoxContainer.new()
 	page.set_anchors_preset(Control.PRESET_FULL_RECT)
 	page.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	page.add_theme_constant_override("separation", 18)
+	page.alignment = BoxContainer.ALIGNMENT_CENTER
 	content.add_child(page)
 	ui_tab_pages.append(page)
+	ui_menu_char_thumb = TextureRect.new()
+	ui_menu_char_thumb.custom_minimum_size = Vector2(252, 252)
+	ui_menu_char_thumb.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	ui_menu_char_thumb.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	ui_menu_char_thumb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	page.add_child(ui_menu_char_thumb)
+	var side_box := VBoxContainer.new()
+	side_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	side_box.add_theme_constant_override("separation", 14)
+	side_box.alignment = BoxContainer.ALIGNMENT_CENTER
+	page.add_child(side_box)
+	ui_menu_char_name = _label(side_box, "", 46, UI_GOLD)
+	_label(side_box, "Bloquinhos fofos", 27, Color(0.88, 0.92, 1.0))
+	var open_btn := _ui_button(side_box, "PERSONAGENS", 36, UI_ORANGE, Vector2(300, 84))
+	open_btn.pressed.connect(_open_char_screen)
+
+
+func _build_char_screen(layer: CanvasLayer) -> void:
+	# Tela de personagens no padrao da referencia: titulo + moedas, vitrine
+	# grande com cenario atras, nome, botao equipar/comprar, grade com
+	# preco/cadeado/equipado e VOLTAR. Arte original nossa.
+	char_screen = Control.new()
+	char_screen.set_anchors_preset(Control.PRESET_FULL_RECT)
+	char_screen.visible = false
+	layer.add_child(char_screen)
+	var dim := ColorRect.new()
+	dim.color = Color(0.36, 0.2, 0.62, 0.72)
+	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	char_screen.add_child(dim)
+	var margin := MarginContainer.new()
+	margin.set_anchors_preset(Control.PRESET_FULL_RECT)
+	margin.add_theme_constant_override("margin_left", 22)
+	margin.add_theme_constant_override("margin_right", 22)
+	margin.add_theme_constant_override("margin_top", 26)
+	margin.add_theme_constant_override("margin_bottom", 26)
+	char_screen.add_child(margin)
+	var panel := PanelContainer.new()
+	panel.add_theme_stylebox_override("panel",
+		_ui_style(Color(0.99, 0.98, 1.0), 42, Color(1, 1, 1, 0.6), 2, 26, 22))
+	margin.add_child(panel)
+	var vbox := VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 12)
+	panel.add_child(vbox)
+	var head := HBoxContainer.new()
+	head.add_theme_constant_override("separation", 12)
+	vbox.add_child(head)
+	var title := _label(head, "PERSONAGENS", 44, Color(0.16, 0.16, 0.48))
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	title.add_theme_constant_override("outline_size", 0)
+	var coin_pill := _ui_pill(head, Color(0.2, 0.16, 0.55), 16, 8)
+	var coin_row := HBoxContainer.new()
+	coin_row.add_theme_constant_override("separation", 9)
+	coin_pill.add_child(coin_row)
+	_ui_coin_dot(coin_row, 32)
+	ui_char_coins = _label(coin_row, "0", 34, Color(1.0, 0.9, 0.45))
+	ui_char_coins.add_theme_constant_override("outline_size", 0)
+	# Vitrine com cenario colorido atras e bloquinho grande na frente
+	var showcase := PanelContainer.new()
+	showcase.custom_minimum_size = Vector2(0, 330)
+	showcase.add_theme_stylebox_override("panel",
+		_ui_style(Color(1.0, 0.85, 0.92), 32, Color(1, 1, 1, 0.7), 2, 0, 0))
+	showcase.clip_contents = true
+	vbox.add_child(showcase)
+	var bg := TextureRect.new()
+	bg.texture = load("res://assets/bloquinhos/vitrine.png")
+	bg.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	bg.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	showcase.add_child(bg)
+	ui_char_big_thumb = TextureRect.new()
+	ui_char_big_thumb.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	ui_char_big_thumb.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	ui_char_big_thumb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ui_char_big_thumb.set_anchors_preset(Control.PRESET_FULL_RECT)
+	ui_char_big_thumb.offset_left = 170
+	ui_char_big_thumb.offset_right = -170
+	ui_char_big_thumb.offset_top = 6
+	ui_char_big_thumb.offset_bottom = -6
+	bg.add_child(ui_char_big_thumb)
+	ui_char_big_name = _label(vbox, "", 52, Color(0.16, 0.16, 0.48))
+	ui_char_big_name.add_theme_constant_override("outline_size", 0)
+	ui_char_big_status = _label(vbox, "", 29, Color(0.15, 0.62, 0.38))
+	ui_char_big_status.add_theme_constant_override("outline_size", 0)
+	ui_char_equip_btn = _ui_button(vbox, "EQUIPADO", 40, Color(0.98, 0.85, 0.45),
+		Vector2(0, 86), Color(0.35, 0.28, 0.1))
+	ui_char_equip_btn.pressed.connect(_on_char_equip_pressed)
+	# Grade rolavel 4 colunas
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	vbox.add_child(scroll)
 	var grid := GridContainer.new()
-	grid.columns = 3
-	grid.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	grid.add_theme_constant_override("h_separation", 12)
-	grid.add_theme_constant_override("v_separation", 12)
-	page.add_child(grid)
+	grid.columns = 4
+	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	grid.add_theme_constant_override("h_separation", 10)
+	grid.add_theme_constant_override("v_separation", 10)
+	scroll.add_child(grid)
 	for i in range(CHARACTERS.size()):
 		var idx := i
 		var c: Dictionary = CHARACTERS[i]
 		var cell := VBoxContainer.new()
-		cell.custom_minimum_size = Vector2(204, 0)
-		cell.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		cell.add_theme_constant_override("separation", 4)
+		cell.custom_minimum_size = Vector2(148, 0)
+		cell.add_theme_constant_override("separation", 2)
 		grid.add_child(cell)
 		var b := Button.new()
-		b.custom_minimum_size = Vector2(144, 144)
-		b.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		b.custom_minimum_size = Vector2(148, 148)
 		b.focus_mode = Control.FOCUS_NONE
-		b.icon = load("res://assets/%s.png" % c.file)
+		b.icon = load("res://assets/bloquinhos/%s.png" % c.slug)
 		b.expand_icon = true
 		b.pressed.connect(func() -> void: _on_char_pressed(idx))
-		b.button_down.connect(func() -> void:
-			b.pivot_offset = b.size * 0.5
-			_ui_press_tween(b, Vector2.ONE * 0.94))
-		b.button_up.connect(func() -> void:
-			b.pivot_offset = b.size * 0.5
-			_ui_press_tween(b, Vector2.ONE))
 		cell.add_child(b)
+		ui_char_cards.append(b)
 		char_buttons.append(b)
-		var status := _label(b, "", 19)
-		status.anchor_top = 1.0
-		status.anchor_bottom = 1.0
-		status.anchor_right = 1.0
-		status.offset_left = 8
-		status.offset_right = -8
-		status.offset_top = -42
-		status.offset_bottom = -8
-		status.add_theme_constant_override("outline_size", 0)
-		ui_char_status.append(status)
-		ui_char_names.append(_label(cell, c.name, 30))
+		var nm := _label(cell, c.name, 27, Color(0.16, 0.16, 0.48))
+		nm.add_theme_constant_override("outline_size", 0)
+		ui_char_names.append(nm)
+		var st := _label(cell, "", 22, Color(0.45, 0.42, 0.6))
+		st.add_theme_constant_override("outline_size", 0)
+		ui_char_card_status.append(st)
+		ui_char_status.append(st)
+	var back := _ui_button(vbox, "VOLTAR", 38, Color(0.88, 0.86, 0.98),
+		Vector2(0, 78), Color(0.2, 0.18, 0.45))
+	back.pressed.connect(func() -> void: char_screen.visible = false)
+
+func _open_char_screen() -> void:
+	char_preview = character
+	char_screen.visible = true
+	_refresh_char_cards()
+
+func _on_char_equip_pressed() -> void:
+	var i := char_preview
+	var price := int(CHARACTERS[i].price)
+	if unlocked[i]:
+		character = i
+		_apply_character()
+		if sfx.has("coin"):
+			sfx.coin.play()
+	elif bank >= price:
+		bank -= price
+		unlocked[i] = true
+		character = i
+		_save()
+		_apply_character()
+		if sfx.has("power"):
+			sfx.power.play()
+	else:
+		ui_char_big_status.text = "Faltam %s moedas para %s" % [
+			_ui_num(price - bank), CHARACTERS[i].name]
+		return
+	_update_menu_info()
 
 func _build_missions_page(content: Control) -> void:
 	var page := VBoxContainer.new()
@@ -4053,34 +4024,25 @@ func _build_missions_page(content: Control) -> void:
 		row.add_child(bar)
 		ui_mission_bars.append(bar)
 
+
 func _build_shop_page(content: Control) -> void:
+	# Loja = melhorias de poder (personagens ficam na tela de personagens).
 	var page := VBoxContainer.new()
 	page.set_anchors_preset(Control.PRESET_FULL_RECT)
 	page.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	page.add_theme_constant_override("separation", 5)
+	page.add_theme_constant_override("separation", 12)
 	content.add_child(page)
 	ui_tab_pages.append(page)
-	for i in range(CHARACTERS.size()):
-		var idx := i
-		var c: Dictionary = CHARACTERS[i]
-		var row_panel := PanelContainer.new()
-		row_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		row_panel.add_theme_stylebox_override("panel", _ui_style(Color(1, 1, 1, 0.07), 18, Color(1, 1, 1, 0.1), 1, 14, 4))
-		page.add_child(row_panel)
-		var row := HBoxContainer.new()
-		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		row.add_theme_constant_override("separation", 12)
-		row_panel.add_child(row)
-		_ui_dot(row, c.color, 30)
-		var name_l := _label(row, c.name, 29)
-		name_l.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-		name_l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		var status := _label(row, "", 24, Color(0.82, 0.87, 1.0))
-		status.custom_minimum_size = Vector2(140, 0)
-		ui_shop_status.append(status)
-		var buy := _ui_button(row, "Comprar", 24, UI_ORANGE, Vector2(168, 44))
-		buy.pressed.connect(func() -> void: _on_char_pressed(idx))
-		ui_shop_buttons.append(buy)
+	_label(page, "Melhorias de poder", 34, UI_GOLD)
+	for kind in ["magnet", "sneakers", "multi"]:
+		var k: String = kind
+		var def: Dictionary = PROG_UPGRADES[k]
+		var b := _ui_button(page, str(def.label), 30, Color(0.32, 0.18, 0.62),
+			Vector2(0, 82))
+		b.pressed.connect(func() -> void: _prog_buy_upgrade(k))
+		prog_upgrade_buttons[k] = b
+	ui_shop_msg_label = _label(page, "", 26, Color(0.88, 0.92, 1.0))
+	ui_shop_msg_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 
 func _build_gameover(layer: CanvasLayer) -> void:
 	gameover = Control.new()
@@ -4115,7 +4077,8 @@ func _build_gameover(layer: CanvasLayer) -> void:
 	back.pressed.connect(func() -> void:
 		gameover.visible = false
 		started = false
-		menu.visible = true)
+		menu.visible = true
+		_open_char_screen())
 	gameover.visibility_changed.connect(_on_gameover_visibility_changed)
 
 func _build_pause_overlay(layer: CanvasLayer) -> void:
@@ -4162,29 +4125,13 @@ func _show_tab(idx: int) -> void:
 		ui_tab_tween = create_tween()
 		ui_tab_tween.tween_property(page, "modulate:a", 1.0, 0.18)
 
+
 func _on_char_pressed(i: int) -> void:
-	var price := i * 100
-	if unlocked[i]:
-		character = i
-		_apply_character()
-		_update_menu_info()
-		if sfx.has("coin"):
-			sfx.coin.play()
-	elif bank >= price:
-		bank -= price
-		unlocked[i] = true
-		character = i
-		_save()
-		_apply_character()
-		_update_menu_info()
-		if sfx.has("power"):
-			sfx.power.play()
-		_ui_pulse(ui_bank_pill)
-	else:
-		_update_menu_info()
-		ui_name_plate.add_theme_font_size_override("font_size", 25)
-		ui_name_plate.text = "Faltam %s moedas" % _ui_num(price - bank)
-		_ui_pulse(ui_bank_pill, Color(1.0, 0.5, 0.5))
+	# Toque no cartao = ver na vitrine; comprar/equipar e no botao grande.
+	char_preview = i
+	if sfx.has("coin"):
+		sfx.coin.play()
+	_refresh_char_cards()
 
 func _ui_pulse(c: Control, flash := Color.WHITE) -> void:
 	if not c:
@@ -4197,72 +4144,79 @@ func _ui_pulse(c: Control, flash := Color.WHITE) -> void:
 	tw.tween_property(c, "modulate", Color.WHITE, 0.3)
 	tw.chain().tween_property(c, "scale", Vector2.ONE, 0.16).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 
+
 func _refresh_char_cards() -> void:
-	if ui_char_status.size() != CHARACTERS.size():
-		return
-	for i in range(CHARACTERS.size()):
-		var c: Dictionary = CHARACTERS[i]
-		var b: Button = char_buttons[i]
-		var status: Label = ui_char_status[i]
-		var name_l: Label = ui_char_names[i]
-		var shop_status: Label = ui_shop_status[i]
-		var shop_btn: Button = ui_shop_buttons[i]
-		var price := i * 100
-		var selected := i == character
-		var bg := Color(UI_NAVY, 0.95)
-		var border: Color = c.color
-		var border_w := 3
-		if selected:
-			bg = Color(c.color).darkened(0.25)
-			border = UI_GOLD
-			border_w = 5
-		elif not unlocked[i]:
-			bg = Color(0.1, 0.11, 0.2, 0.95)
-			border = Color(0.45, 0.48, 0.58)
-			border_w = 2
-		# Moldura do cartao (o icone entra com margem para a borda aparecer)
-		var normal := _ui_style(bg, 26, border, border_w, 7, 7)
-		var hover := _ui_style(bg.lightened(0.14), 26, border, border_w, 7, 7)
-		var pressed := _ui_style(bg.darkened(0.16), 26, border, border_w, 7, 7)
-		b.add_theme_stylebox_override("normal", normal)
-		b.add_theme_stylebox_override("hover", hover)
-		b.add_theme_stylebox_override("pressed", pressed)
-		b.modulate = Color.WHITE if selected else (Color(0.86, 0.86, 0.9) if unlocked[i] else Color(0.52, 0.54, 0.62))
-		name_l.add_theme_color_override("font_color", UI_GOLD if selected else (Color.WHITE if unlocked[i] else Color(0.62, 0.66, 0.78)))
-		var pill_bg := Color(UI_NAVY, 0.92)
-		var pill_font := Color.WHITE
-		if selected:
-			status.text = "SELECIONADO"
-			pill_bg = UI_GREEN
-			shop_status.text = "Selecionado"
-			shop_btn.text = "Selecionado"
-			shop_btn.disabled = true
-		elif unlocked[i]:
-			status.text = "LIBERADO"
-			shop_status.text = "Liberado"
-			shop_btn.text = "Selecionar"
-			shop_btn.disabled = false
-			_ui_paint_button(shop_btn, UI_BLUE)
-		elif bank >= price:
-			status.text = "COMPRAR · %s" % _ui_num(price)
-			pill_bg = UI_GOLD
-			pill_font = Color(0.3, 0.18, 0.02)
-			shop_status.text = "%s moedas" % _ui_num(price)
-			shop_btn.text = "Comprar"
-			shop_btn.disabled = false
-			_ui_paint_button(shop_btn, UI_ORANGE)
-		else:
-			status.text = "%s MOEDAS" % _ui_num(price)
-			pill_bg = Color(0.42, 0.14, 0.18, 0.95)
-			shop_status.text = "%s moedas" % _ui_num(price)
-			shop_btn.text = "Comprar"
-			shop_btn.disabled = false
-			_ui_paint_button(shop_btn, Color(0.45, 0.3, 0.34))
-		status.add_theme_color_override("font_color", pill_font)
-		status.add_theme_stylebox_override("normal", _ui_style(pill_bg, 13, Color(1, 1, 1, 0.25), 1, 8, 3))
+	if ui_menu_char_thumb:
+		ui_menu_char_thumb.texture = load(
+			"res://assets/bloquinhos/%s.png" % CHARACTERS[character].slug)
+	if ui_menu_char_name:
+		ui_menu_char_name.text = CHARACTERS[character].name
 	if ui_name_plate:
 		ui_name_plate.add_theme_font_size_override("font_size", 32)
 		ui_name_plate.text = CHARACTERS[character].name
+	if ui_char_cards.size() != CHARACTERS.size():
+		return
+	if ui_char_coins:
+		ui_char_coins.text = _ui_num(bank)
+	var pc: Dictionary = CHARACTERS[char_preview]
+	if ui_char_big_thumb:
+		ui_char_big_thumb.texture = load(
+			"res://assets/bloquinhos/%s.png" % pc.slug)
+	if ui_char_big_name:
+		ui_char_big_name.text = pc.name
+	var price := int(pc.price)
+	if ui_char_big_status and ui_char_equip_btn:
+		if char_preview == character:
+			ui_char_big_status.text = "Este é o personagem que você está usando."
+			ui_char_big_status.add_theme_color_override("font_color", Color(0.15, 0.62, 0.38))
+			ui_char_equip_btn.text = "EQUIPADO"
+			_ui_paint_button(ui_char_equip_btn, Color(0.98, 0.85, 0.45),
+				Color(0.35, 0.28, 0.1), 28)
+		elif unlocked[char_preview]:
+			ui_char_big_status.text = "Você já tem este bloquinho."
+			ui_char_big_status.add_theme_color_override("font_color", Color(0.15, 0.62, 0.38))
+			ui_char_equip_btn.text = "EQUIPAR"
+			_ui_paint_button(ui_char_equip_btn, UI_GREEN, Color.WHITE, 28)
+		elif bank >= price:
+			ui_char_big_status.text = "Toque para comprar e equipar."
+			ui_char_big_status.add_theme_color_override("font_color", Color(0.45, 0.42, 0.6))
+			ui_char_equip_btn.text = "COMPRAR · %s" % _ui_num(price)
+			_ui_paint_button(ui_char_equip_btn, UI_ORANGE, Color.WHITE, 28)
+		else:
+			ui_char_big_status.text = "Faltam %s moedas." % _ui_num(price - bank)
+			ui_char_big_status.add_theme_color_override("font_color", Color(0.75, 0.3, 0.35))
+			ui_char_equip_btn.text = "COMPRAR · %s" % _ui_num(price)
+			_ui_paint_button(ui_char_equip_btn, Color(0.62, 0.58, 0.7), Color.WHITE, 28)
+	for i in range(CHARACTERS.size()):
+		var c: Dictionary = CHARACTERS[i]
+		var b: Button = ui_char_cards[i]
+		var st: Label = ui_char_card_status[i]
+		var p_i := int(c.price)
+		var bg := Color(0.93, 0.93, 0.99)
+		var border := Color(0.85, 0.84, 0.95)
+		var border_w := 2
+		if i == character:
+			bg = Color(0.9, 0.99, 0.92)
+			border = Color(0.98, 0.78, 0.2)
+			border_w = 5
+			st.text = "EQUIPADO"
+			st.add_theme_color_override("font_color", Color(0.15, 0.62, 0.38))
+		elif i == char_preview:
+			border = Color(0.45, 0.35, 0.9)
+			border_w = 4
+			st.text = "LIBERADO" if unlocked[i] else "🔒 %s" % _ui_num(p_i)
+			st.add_theme_color_override("font_color", Color(0.45, 0.42, 0.6))
+		elif unlocked[i]:
+			st.text = "LIBERADO"
+			st.add_theme_color_override("font_color", Color(0.45, 0.42, 0.6))
+		else:
+			st.text = "🔒 %s" % _ui_num(p_i)
+			st.add_theme_color_override("font_color", Color(0.55, 0.5, 0.65))
+		b.add_theme_stylebox_override("normal", _ui_style(bg, 24, border, border_w, 8, 8))
+		b.add_theme_stylebox_override("hover", _ui_style(bg.lightened(0.05), 24, border, border_w, 8, 8))
+		b.add_theme_stylebox_override("pressed", _ui_style(bg.darkened(0.06), 24, border, border_w, 8, 8))
+		b.modulate = Color.WHITE if unlocked[i] or i == char_preview \
+			else Color(0.78, 0.78, 0.86)
 
 func _ui_update_chip(kind: String, t: float, max_t: float, fixed_text := "") -> void:
 	if not ui_power_chips.has(kind):
@@ -4290,13 +4244,11 @@ func _on_revive_pressed() -> void:
 	_fx_time_reset()
 	alive = true
 	invuln_t = 2.5
-	speed = 15.0
+	speed = 11.0
 	gameover.visible = false
 	pause_btn.visible = true
 	if ui_hud_root:
 		ui_hud_root.visible = true
-	chaser_t = 3.0
-	chaser.visible = true
 	if not music_player.playing:
 		music_player.play()
 
@@ -4308,15 +4260,13 @@ func _on_menu_shown() -> void:
 	# Vitrine: boneco de frente para a camera, um pouco atras, acima da folha.
 	# _start_run() ja reseta posicao/rotacao/escala, entao a corrida nao herda a pose.
 	if player:
-		player.position = Vector3(0, 0, -6.0)
+		player.position = Vector3(0, 0, -7.6)
 		player.rotation = Vector3(0, PI, 0)
-		player.scale = Vector3.ONE * 1.45
+		player.scale = Vector3.ONE * 1.3
 	run_time = 0.0
 	for item in items:
 		item.node.queue_free()
 	items.clear()
-	if chaser:
-		chaser.visible = false
 	if ui_hud_root:
 		ui_hud_root.visible = false
 	if hud:
@@ -4408,11 +4358,8 @@ func _build_fx() -> void:
 	flash_rect.color = Color(1, 1, 1, 0)
 	fx_layer.add_child(flash_rect)
 	# Fantasmas (rastro ao trocar de faixa/pular): capsula translucida na cor do personagem
-	var ghost_mesh := CapsuleMesh.new()
-	ghost_mesh.radius = 0.4
-	ghost_mesh.height = 1.7
-	ghost_mesh.radial_segments = 12
-	ghost_mesh.rings = 4
+	var ghost_mesh := BoxMesh.new()
+	ghost_mesh.size = Vector3(1.0, 1.15, 0.85)
 	for i in range(8):
 		var gm := StandardMaterial3D.new()
 		gm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -4591,7 +4538,7 @@ func _fx_update(real_delta: float) -> void:
 	# Linhas de velocidade nas bordas (intensidade pela velocidade + empurrao do near-miss)
 	var intensity := 0.0
 	if alive:
-		intensity = maxf(clampf((speed - 19.0) / 17.0, 0.0, 1.0), fov_kick / 8.0)
+		intensity = maxf(clampf((speed - 17.0) / 13.0, 0.0, 1.0), fov_kick / 8.0)
 	if intensity > 0.02:
 		var size := get_viewport().get_visible_rect().size
 		var center := Vector2(size.x * 0.5, size.y * 0.45)
@@ -4814,13 +4761,13 @@ func _apply_lugares_environment(e: Environment, sky_mat: ProceduralSkyMaterial,
 		sun: DirectionalLight3D) -> void:
 	sun.light_energy = 1.05
 	sun.directional_shadow_max_distance = 62.0
-	sky_mat.sky_top_color = Color(0.02, 0.30, 0.85)       # ceu saturado
-	sky_mat.sky_horizon_color = Color(0.66, 0.76, 0.99)   # toque sakura frio
-	sky_mat.ground_horizon_color = Color(0.66, 0.76, 0.99)
+	sky_mat.sky_top_color = Color(0.98, 0.62, 0.80)       # ceu rosa pastel (zona doce)
+	sky_mat.sky_horizon_color = Color(1.0, 0.86, 0.92)
+	sky_mat.ground_horizon_color = Color(1.0, 0.86, 0.92)
 	e.ambient_light_energy = 0.38
 	e.fog_enabled = true
 	e.fog_mode = Environment.FOG_MODE_DEPTH
-	e.fog_light_color = Color(0.58, 0.74, 0.98)
+	e.fog_light_color = Color(1.0, 0.80, 0.88)
 	e.fog_depth_begin = 45.0     # B5: comeca ~45m
 	e.fog_depth_end = 130.0      # B5: fecha ~130m (fundo some por camada)
 	e.fog_depth_curve = 1.15
@@ -4845,7 +4792,7 @@ func _update_camera(delta: float) -> void:
 		shake = maxf(shake - delta * 1.8, 0.0)
 		pos.y += rng.randf_range(-shake, shake) * 0.35
 	cam.look_at_from_position(pos, look)
-	var speed_t := clampf((speed - 15.0) / 21.0, 0.0, 1.0)
+	var speed_t := clampf((speed - 10.5) / 19.5, 0.0, 1.0)
 	var fov_goal := lerpf(66.0, CAM_FOV_BASE + speed_t * (CAM_FOV_MAX - CAM_FOV_BASE),
 		_cam_blend) + fov_kick
 	cam.fov = lerpf(cam.fov, fov_goal, minf(delta * 2.0, 1.0))
@@ -5108,32 +5055,33 @@ func _obstacle_face(root: Node3D, visual: String) -> void:
 # calcada 1.2 (centro +-4.6), fachada em |x|=5.2. Sem grama visivel:
 # o chao base e um plano escuro unico, coberto pelos slots.
 
-func _make_slot(index: int, z: float, kinds: Dictionary) -> Node3D:
+func _make_slot(index: int, z: float, _kinds: Dictionary) -> Node3D:
+	# Mapa limpo (ordem do Reinan): sem predio, praca, arco, semaforo nem
+	# lanterna poluindo. So um toque fofo de vez em quando nas laterais.
 	var root := Node3D.new()
 	root.position = Vector3(0, 0, z)
 	add_child(root)
 	var det: Array = []
 	var lit: Array = []
-	_slot_street(det, lit)
 	for side in [-1, 1]:
-		if kinds[side] == "plaza":
-			_slot_plaza(det, lit, side)
-		else:
-			_slot_building(det, lit, side)
-			_slot_prop(det, lit, side, index)
-	# Lanterna de festival a cada 6m, alternando o lado (B4).
-	_slot_lantern(det, lit, 1 if index % 2 == 0 else -1, index)
-	if index % 8 == 4:
-		_slot_arch(det, lit)
-	if index % 13 == 6:
-		_slot_traffic(det, lit, 1 if (index / 13) % 2 == 0 else -1)
+		if index % 4 == 2:
+			# Arvorezinha sakura/menta baixa, longe da pista
+			var tx: float = side * 9.2
+			_mb(det, Vector3(tx, 0.8, 0), Vector3(0.28, 1.6, 0.28), Color(0.45, 0.32, 0.22))
+			var copa: Color = Color(0.98, 0.66, 0.82) if side < 0 else Color(0.62, 0.90, 0.74)
+			_msph(det, Vector3(tx, 2.15, 0), 1.15, copa, Vector3(1.15, 0.8, 1.15))
+			_msph(det, Vector3(tx - side * 0.75, 1.75, 0.4), 0.8, copa.lightened(0.12), Vector3(1.1, 0.75, 1.1))
+		elif index % 4 == 0:
+			# Florzinhas na lateral pastel
+			for i in range(4):
+				var fx: float = side * (4.9 + float(i % 2) * 1.1)
+				var fz := -1.8 + float(i) * 1.15
+				_mb(det, Vector3(fx, 0.16, fz), Vector3(0.09, 0.32, 0.09), Color(0.35, 0.72, 0.42))
+				_msph(lit, Vector3(fx, 0.42, fz), 0.17,
+					[Color(0.98, 0.5, 0.68), Color(1.0, 0.85, 0.4), Color(0.65, 0.85, 1.0)][i % 3])
 	_merged(root, det, false, 100.0, true)
 	_merged(root, lit, true, 100.0, false)
 	return root
-
-# Rua limpa (B7): tracejado discreto nas divisas das faixas, meio-fio,
-# faixa tatil. Sem trilhos, sem seta/tampa/remendo gritando no asfalto.
-# A borda clara continua vem da textura road_v3 (x=+-3.72).
 
 func _slot_street(det: Array, lit: Array) -> void:
 	for bx in [-1.1, 1.1]:
@@ -5303,7 +5251,7 @@ func _slot_plaza(det: Array, lit: Array, side: int) -> void:
 	_mb(det, Vector3(side * 5.05, 3.35, 0), Vector3(0.26, 0.22, 2.9),
 		Color(0.7, 0.16, 0.2))
 	# Sakura grande na calcada, copa sobre a borda da rua.
-	var tx := side * 4.78
+	var tx: float = side * 4.78
 	_mb(det, Vector3(tx, 0.22, 0), Vector3(1.05, 0.44, 1.05),
 		Color(0.5, 0.46, 0.44))
 	_mcyl(det, Vector3(tx, 1.55, 0), 0.15, 0.3, 2.5, Color(0.34, 0.22, 0.14),
@@ -5336,7 +5284,7 @@ func _slot_plaza(det: Array, lit: Array, side: int) -> void:
 func _slot_prop(det: Array, lit: Array, side: int, index: int) -> void:
 	var kind := (index + (0 if side < 0 else 2)) % 5
 	var fx := -float(side)
-	var px := side * 4.68
+	var px: float = side * 4.68
 	var pz := rng.randf_range(-1.4, 1.4)
 	if kind == 0:        # vending machine saturada
 		var vc: Color = SHOP_PALETTE[rng.randi() % SHOP_PALETTE.size()]
@@ -5405,7 +5353,7 @@ func _slot_prop(det: Array, lit: Array, side: int, index: int) -> void:
 
 func _slot_lantern(det: Array, lit: Array, side: int, index: int) -> void:
 	var dark := Color(0.13, 0.2, 0.24)
-	var px := side * 4.62
+	var px: float = side * 4.62
 	_mb(det, Vector3(px, 0.26, 2.7), Vector3(0.42, 0.52, 0.42), dark)
 	_mcyl(det, Vector3(px, 2.9, 2.7), 0.06, 0.1, 5.3, dark)
 	_mb(det, Vector3(px - side * 0.45, 5.42, 2.7), Vector3(0.95, 0.08, 0.08),
