@@ -317,6 +317,13 @@ var candy_bg: Node3D
 var windmill_blades: Node3D
 var combo_streak := 0
 var combo_mult := 1
+var _speed_peak := 10.5
+var _wall_next_at := 550.0
+var _wall_need := 5
+var _run_blocks := 0
+var _run_bonus := 0
+var _banner_queue: Array = []
+var _banner_busy := false
 var _row_seq := 0
 var _nm_rows := {}
 var _power_guaranteed_done := false
@@ -1229,39 +1236,39 @@ func _build_player() -> void:
 	# Corpo bloquinho 1,00 x 1,18 x 0,86 (proporcao 1,18), centro a 0,75.
 	# Rosto em -Z; o rig gira PI (ver _animate_player) p/ o rosto ficar
 	# PARA A CAMERA no gameplay e no menu, como no print do Reinan.
-	var torso := _rbox(body, Vector3(1.0, 1.18, 0.86), 0.23,
+	var torso := _rbox(body, Vector3(0.94, 1.14, 0.84), 0.26,
 		Vector3(0, 0.59, 0), c0.color, true)
 	body_parts["torso"] = torso
 	_ch_reg("main_parts", torso, true)
 	# Sem mancha/barriga: corpo liso, rosto e o destaque (juiz)
 	# Rosto: olhos grandes com brilho, bochechas e boquinha em arco
 	for side in [-1, 1]:
-		var eye := _pivot(body, Vector3(side * 0.22, 0.78, -0.45))
+		var eye := _pivot(body, Vector3(side * 0.20, 0.78, -0.44))
 		body_parts["eye%d" % side] = eye
-		_ch_sphere(eye, 0.155, Vector3.ZERO, Color.WHITE, Vector3(0.85, 1.15, 0.35), 2)
+		_ch_sphere(eye, 0.155, Vector3.ZERO, Color.WHITE, Vector3(0.95, 1.05, 0.35), 2)
 		_ch_sphere(eye, 0.095, Vector3(0, -0.01, -0.035), Color(0.14, 0.13, 0.22),
-			Vector3(0.85, 1.15, 0.35), 2)
+			Vector3(0.95, 1.05, 0.35), 2)
 		_ch_sphere(eye, 0.032, Vector3(-0.03, 0.04, -0.065), Color.WHITE,
 			Vector3.ONE, 2)
 		_ch_reg("cheek_parts", _ch_sphere(body, 0.09,
-			Vector3(side * 0.37, 0.56, -0.43), c0.cheek, Vector3(1.15, 0.65, 0.3), 2))
+			Vector3(side * 0.34, 0.56, -0.42), c0.cheek, Vector3(1.15, 0.65, 0.3), 2))
 	for i in range(5):
 		var a := lerpf(-0.75, 0.75, float(i) / 4.0)
 		_ch_sphere(body, 0.028, Vector3(sin(a) * 0.13, 0.52 - cos(a) * 0.07 + 0.07, -0.47),
 			Color(0.35, 0.18, 0.24), Vector3.ONE, 2)
 	# Bracinhos curtos nas laterais
 	for side in [-1, 1]:
-		var arm := _pivot(body, Vector3(side * 0.54, 0.62, 0))
+		var arm := _pivot(body, Vector3(side * 0.50, 0.62, 0))
 		body_parts["arm%d" % side] = arm
 		_ch_reg("main_dark", _ch_capsule(arm, 0.115, 0.44, Vector3(0, -0.17, 0),
 			Color(c0.color).darkened(0.18), 1, true), true)
 	# Pezinhos
 	for side in [-1, 1]:
-		var foot := _pivot(rig, Vector3(side * 0.25, 0.1, 0))
+		var foot := _pivot(rig, Vector3(side * 0.23, 0.1, 0))
 		body_parts["foot%d" % side] = foot
-		_rbox(foot, Vector3(0.38, 0.2, 0.56), 0.09,
+		_rbox(foot, Vector3(0.32, 0.2, 0.56), 0.09,
 			Vector3(0, -0.01, -0.08), Color(0.13, 0.12, 0.2), true)
-		_rbox(foot, Vector3(0.38, 0.07, 0.56), 0.03,
+		_rbox(foot, Vector3(0.32, 0.07, 0.56), 0.03,
 			Vector3(0, -0.1, -0.08), Color.WHITE)
 	# Acessorios de topo: um grupo por personagem, so o equipado aparece
 	var acc := _pivot(body, Vector3(0, 1.16, 0))
@@ -1587,6 +1594,13 @@ func _start_run() -> void:
 	_apply_scenario(world_idx)
 	blocks = 0
 	_speedup_i = 0
+	_speed_peak = 10.5
+	_wall_next_at = 550.0
+	_wall_need = 5
+	_run_blocks = 0
+	_run_bonus = 0
+	_banner_queue.clear()
+	_banner_busy = false
 	_rows_since_blocks = 0
 	if sun_disc: sun_disc.visible = true
 	if sun_halo: sun_halo.visible = true
@@ -1640,7 +1654,7 @@ func _hit() -> void:
 		combo_streak = 0
 		combo_mult = 1
 		_play_sfx("stumble")
-		speed = maxf(speed * 0.62, 9.5)
+		speed = maxf(speed - 3.5, 9.5)
 		sfx.crash.play()
 		Input.vibrate_handheld(120)
 		_fx_hitstop()
@@ -1681,11 +1695,15 @@ func _spawn_row() -> void:
 	var has_bus := false
 	for l in range(3):
 		var visual: String = cells[l]
+		if visual == "parede" and distance < _wall_next_at - 92.0:
+			visual = "obra"
 		if visual == "":
 			continue
 		var node: Node3D
 		if visual == "parede":
-			node = _make_wall(clampi(2 + _tier(), 2, 5))
+			node = _make_wall(_wall_need)
+			_wall_need = mini(_wall_need + 2, 13)
+			_wall_next_at = distance + rng.randf_range(280.0, 360.0)
 		else:
 			node = _make_obstacle(visual)
 			_obstacle_face(node, visual)
@@ -1697,9 +1715,11 @@ func _spawn_row() -> void:
 			has_bus = true
 	var free_lane: int = row.free
 	_rows_since_blocks += 1
+	var spawned_blocks := false
 	if _rows_since_blocks >= 3 and cells[free_lane] == "":
 		_rows_since_blocks = 0
 		_spawn_block_line(free_lane)
+		spawned_blocks = true
 	_row_seq += 1
 	for item in items:
 		if not item.has("row_id"):
@@ -1713,14 +1733,14 @@ func _spawn_row() -> void:
 		_spawn_coins(row)
 	elif row.coin_mode == "line" and _rows_since_power > 16 and rng.randf() < 0.22 and cells[free_lane] == "":
 		_spawn_power(free_lane)
-	elif row.coin_mode != "":
+	elif row.coin_mode != "" and not spawned_blocks:
 		_spawn_coins(row)
 	# espaçamento ate a proxima fileira: metros base OU tempo de reacao
 	var nxt: Dictionary = _pattern_queue[0]
 	var react := maxf(float(row.react), _transition_react(row, nxt))
 	# Tempo de reacao generoso no comeco (x1,5), normalizando com a distancia.
 	react *= lerpf(1.5, 1.0, clampf(distance / 1100.0, 0.0, 1.0))
-	var base_gap := float(row.gap) * lerpf(1.3, 0.92, clampf(distance / 1600.0, 0.0, 1.0))
+	var base_gap := float(row.gap) * lerpf(1.12, 0.85, clampf(distance / 1600.0, 0.0, 1.0))
 	_next_spawn_gap = maxf(base_gap, speed * react)
 	if has_bus:
 		_next_spawn_gap = maxf(_next_spawn_gap, 11.5 + speed * 0.7)
@@ -1808,21 +1828,21 @@ func _animate_player(delta: float) -> void:
 	var rig := _bp("rig")
 	var bounce := absf(sin(p)) * 0.11 * rb * (1.0 - ab) * (1.0 - sb)
 	var idle_bob := sin(anim_t * 2.0) * 0.025 * (1.0 - rb)
-	body.position.y = 0.16 + bounce + idle_bob - sb * 0.34 - land_b * 0.06 \
+	body.position.y = 0.16 + bounce + idle_bob - sb * 0.26 - land_b * 0.06 \
 		+ rec_b * 0.04
 	# Squash da corrida sincronizado com o quique + pouso/deslize/ar
 	var run_squash := cos(p * 2.0) * 0.055 * rb * (1.0 - ab) * (1.0 - sb)
 	var stretch := clampf(absf(velocity_y) * 0.008, 0.0, 0.13) * ab \
 		+ land_recover * 0.03 + rec_b * 0.04
-	var sy := 1.0 + run_squash + stretch * 1.5 - land_b * 0.16 - sb * 0.62 \
+	var sy := 1.0 + run_squash + stretch * 1.5 - land_b * 0.16 - sb * 0.46 \
 		- st_b * 0.1 + sin(anim_t * 2.0) * 0.015 * (1.0 - rb)
 	var sxz := 1.0 - run_squash * 0.7 - stretch * 0.55 + land_b * 0.11 \
-		+ sb * 0.3 + st_b * 0.08
+		+ sb * 0.18 + st_b * 0.08
 	body.scale = Vector3(sxz, sy, sxz)
 	# Inclinacao: corrida p/ frente, deslize deita, tropeco balanca,
 	# troca de faixa inclina p/ lado (roll) e gira um pouco (yaw)
 	body.rotation = Vector3(
-		-0.1 * rb + ab * lerpf(-0.16, 0.22, fall_b) + sb * 0.42 \
+		-0.1 * rb + ab * lerpf(-0.16, 0.22, fall_b) + sb * 0.20 \
 			+ st_b * 0.3 - land_b * 0.1,
 		-anim_yaw * 0.8 + sin(p) * 0.07 * rb + st_b * 0.35 \
 			+ sin(anim_t * 0.7) * 0.12 * (1.0 - rb),
@@ -1837,7 +1857,7 @@ func _animate_player(delta: float) -> void:
 		var ph := p + (0.0 if side < 0 else PI)
 		var foot := _bp("foot%d" % side)
 		var lift := maxf(sin(ph), 0.0) * 0.17 * rb * (1.0 - ab) * (1.0 - sb)
-		foot.position = Vector3(side * 0.25,
+		foot.position = Vector3(side * 0.23,
 			0.1 + lift + ab * 0.16 - sb * 0.02,
 			sin(ph) * 0.2 * rb * (1.0 - ab) - sb * 0.42 - ab * 0.08)
 		foot.rotation.x = -cos(ph) * 0.55 * rb + sb * 0.5 + ab * 0.4
@@ -1864,7 +1884,7 @@ func _animate_player(delta: float) -> void:
 	blink = minf(blink, 1.0 - st_b * 0.55)
 	for side in [-1, 1]:
 		var eye_p := _bp("eye%d" % side)
-		eye_p.scale.y = blink * (1.3 if ab > 0.5 else (0.3 if sb > 0.5 else 1.0))
+		eye_p.scale.y = blink * (1.3 if ab > 0.5 else (0.45 if sb > 0.5 else 1.0))
 		eye_p.scale.x = 1.2 if ab > 0.5 else 1.0
 	# Morte: tomba e achata; reviver: pop elastico
 	anim_die_t += delta
@@ -1942,9 +1962,9 @@ func _process(delta: float) -> void:
 		_animate_player(delta)
 		_update_camera(delta)
 		return
-	speed = minf(speed + delta * (0.16 + clampf(distance / 2500.0, 0.0, 1.0) * 0.1), 30.0) # rampa suave
+	speed = minf(speed + delta * (0.045 + clampf(distance / 3000.0, 0.0, 1.0) * 0.035), 24.0) # rampa honesta: teto ~3000m
 	distance += speed * delta
-	score += speed * delta * 2.2 * (2.0 if multi_t > 0.0 else 1.0) * float(combo_mult)
+	score += speed * delta * (2.0 if multi_t > 0.0 else 1.0) # 1pt/m; combo so em bonus
 	magnet_t = maxf(magnet_t - delta, 0.0)
 	sneakers_t = maxf(sneakers_t - delta, 0.0)
 	multi_t = maxf(multi_t - delta, 0.0)
@@ -1956,12 +1976,14 @@ func _process(delta: float) -> void:
 		input_buffer = ""
 	player.visible = true # bolha de invulneravel em vez de piscar sumindo
 	# SPEED UP avisado nos marcos (comportamento medido nos videos)
-	var speedup_marks := [400.0, 900.0, 1500.0, 2300.0, 3300.0]
+	var speedup_marks := [550.0, 1250.0, 2100.0, 3000.0]
 	if _speedup_i < speedup_marks.size() and distance >= speedup_marks[_speedup_i]:
 		_speedup_i += 1
-		speed = minf(speed + 0.9, 30.0)
-		_show_banner("ACELEROU!")
-		_play_sfx("countdown_go")
+		if speed >= _speed_peak - 0.01: # so anuncia aceleracao de verdade
+			speed = minf(speed + 0.5, 24.0)
+			_show_banner("ACELEROU!")
+			_play_sfx("countdown_go")
+	_speed_peak = maxf(_speed_peak, speed)
 	_update_lane(delta)
 	if player.position.y > 0.0 or velocity_y > 0.0:
 		velocity_y -= GRAVITY * (GRAVITY_UP_MULT if velocity_y > 0.0 else GRAVITY_DOWN_MULT) * delta
@@ -2013,7 +2035,8 @@ func _process(delta: float) -> void:
 					item.passed = true
 					coins += 1
 					_prog_event("moedas")
-					score += 10.0
+					score += 10.0 * float(combo_mult)
+					_run_bonus += 10 * combo_mult
 					sfx.coin.pitch_scale = 1.0 + minf(coins % 12, 11) * 0.04
 					sfx.coin.play()
 					if coins % 8 == 0:
@@ -2025,9 +2048,11 @@ func _process(delta: float) -> void:
 				if absf(item.node.position.y - (player.position.y + 0.75)) < 1.3:
 					item.passed = true
 					blocks += 1
+					_run_blocks += 1
 					if ui_block_dot:
 						ui_block_dot.add_theme_stylebox_override("panel", _ui_style(item.col, 8, Color(1, 1, 1, 0.9), 2))
-					score += 15.0
+					score += 15.0 * float(combo_mult)
+					_run_bonus += 15 * combo_mult
 					_play_sfx("ui_click")
 					_fx_spark(item.node.global_position)
 					if blocks % 10 == 0:
@@ -2039,11 +2064,12 @@ func _process(delta: float) -> void:
 				if blocks >= need:
 					item.passed = true
 					blocks -= need
-					score += 100.0
+					score += float(need * 20 * combo_mult)
+					_run_bonus += need * 20 * combo_mult
 					shake = maxf(shake, 0.3)
 					_play_sfx("shield_break")
 					_fx_power(item.node.global_position + Vector3(0, 1.4, 0), "multi")
-					_show_banner("PAREDE QUEBRADA! +100")
+					_show_banner("PAREDE QUEBRADA! +%d" % (need * 20 * combo_mult))
 					to_remove.append(item)
 				else:
 					_hit()
@@ -2065,6 +2091,9 @@ func _process(delta: float) -> void:
 					"shield": shield = true
 					"sneakers": sneakers_t = _prog_power_duration("sneakers")
 					"multi": multi_t = _prog_power_duration("multi")
+			elif item.kind == "tall":
+				_hit()
+				return
 			elif item.kind == "block":
 				if sliding <= 0.0:
 					_hit()
@@ -2077,8 +2106,10 @@ func _process(delta: float) -> void:
 				_nm_rows[rid] = true
 				combo_streak += 1
 				combo_mult = 1 + mini(combo_streak / 6, 3) # Sequencia Fofa x1..x4
-				score += 25.0 * float(combo_mult)
+				score += 5.0 * float(combo_mult)
 				if absf(LANES[item.lane] - player.position.x) < 2.6 and item.lane != lane:
+					score += 20.0 * float(combo_mult)
+					_run_bonus += 20 * combo_mult
 					_prog_event("near_miss")
 					_fx_near_miss()
 					_play_sfx("near_miss")
@@ -2708,6 +2739,28 @@ func _build_background() -> void:
 	_msph(det, Vector3(24, 30, -118), 5.2, Color(1.0, 0.5, 0.68), Vector3(1, 1.12, 1))
 	_msph(det, Vector3(24, 30, -117.4), 5.25, Color(1.0, 0.95, 0.9), Vector3(0.45, 1.12, 0.4))
 	_mb(det, Vector3(24, 22.6, -118), Vector3(2.2, 2.0, 2.2), Color(0.55, 0.38, 0.26))
+	# Fundo denso dentro do cone da camera retrato (juiz P0-2)
+	var dense_cols := [Color(0.95, 0.5, 0.72), Color(0.55, 0.49, 0.94), Color(0.24, 0.78, 0.65), Color(1.0, 0.62, 0.48)]
+	for i in range(5):
+		var hx3 := -34.0 + float(i) * 17.0
+		_msph(det, Vector3(hx3, -2.0, -88.0 - float(i % 2) * 8.0), 13.0, dense_cols[i % 4], Vector3(1.3, 0.62, 0.8))
+		for j in range(6):
+			_msph(lit, Vector3(hx3 - 8.0 + j * 3.2, 3.4 + float((i + j) % 3), -80.0 - float(i % 2) * 8.0), 0.55, dense_cols[(i + j + 1) % 4], Vector3(1, 0.6, 0.5))
+	for side in [-1, 1]:
+		for i in range(4):
+			var hx4: float = side * (11.0 + float(i) * 4.2)
+			var hz2 := -42.0 - float(i) * 11.0
+			var hc2: Color = house_cols[(i + (1 if side > 0 else 0)) % house_cols.size()]
+			_mb(det, Vector3(hx4, 1.7, hz2), Vector3(5.2, 3.4, 4.6), hc2)
+			_mcyl(det, Vector3(hx4, 4.3, hz2), 0.15, 4.1, 1.9, dense_cols[i % 4])
+			_mb(det, Vector3(hx4, 1.05, hz2 + 2.36), Vector3(1.0, 2.1, 0.12), Color(0.42, 0.27, 0.18))
+			_mb(lit, Vector3(hx4 - 1.5, 2.2, hz2 + 2.36), Vector3(0.95, 0.95, 0.12), Color(1.0, 0.92, 0.65))
+			_mb(lit, Vector3(hx4 + 1.5, 2.2, hz2 + 2.36), Vector3(0.95, 0.95, 0.12), Color(1.0, 0.92, 0.65))
+			# pirulito ao longe
+			var px2: float = side * (8.5 + float(i) * 3.6)
+			_mb(det, Vector3(px2, 2.2, hz2 - 5.0), Vector3(0.22, 4.4, 0.22), Color.WHITE)
+			_mcyl(det, Vector3(px2, 5.4, hz2 - 5.0), 1.7, 1.7, 0.35, dense_cols[(i + 2) % 4])
+			_mcyl(lit, Vector3(px2, 5.4, hz2 - 4.8), 0.85, 0.85, 0.36, Color.WHITE)
 	_merged(root, det, false, 420.0, false)
 	_merged(root, lit, true, 420.0, false)
 	sun_disc = _blob(root, 8.5, Vector3(-19, 29, -132), Color(1.0, 0.9, 0.45),
@@ -3222,6 +3275,70 @@ func _make_awning() -> Node3D:
 	_box(node, Vector3(2.0, 0.08, 0.08), Vector3(0, 1.76, -0.55), wood) # travessa traseira
 	return node
 
+func _make_cake() -> Node3D:
+	var node := Node3D.new()
+	_cyl(node, 0.85, 0.55, Vector3(0, 0.28, 0), Color(0.98, 0.6, 0.75))
+	_cyl(node, 0.68, 0.45, Vector3(0, 0.78, 0), Color(1.0, 0.9, 0.94))
+	_cyl(node, 0.5, 0.38, Vector3(0, 1.18, 0), Color(0.62, 0.45, 0.98))
+	for i in range(6):
+		var a := TAU * float(i) / 6.0
+		_sphere(node, 0.11, Vector3(cos(a) * 0.62, 1.02, sin(a) * 0.62), Color(0.92, 0.2, 0.32))
+	_sphere(node, 0.16, Vector3(0, 1.48, 0), Color(0.92, 0.2, 0.32))
+	return node
+
+func _make_fence() -> Node3D:
+	var node := Node3D.new()
+	var wood := Color(0.72, 0.52, 0.32)
+	for side in [-1, 1]:
+		_box(node, Vector3(0.14, 1.05, 0.14), Vector3(side * 0.85, 0.52, 0), wood)
+	for y in [0.42, 0.82]:
+		_box(node, Vector3(1.95, 0.16, 0.1), Vector3(0, y, 0), wood.lightened(0.12))
+	_cyl(node, 0.42, 0.8, Vector3(0.45, 0.42, 0.35), Color(0.95, 0.8, 0.35), Vector3(0, 0, 90))
+	return node
+
+func _make_lollipop_gate() -> Node3D:
+	var node := Node3D.new()
+	for side in [-1, 1]:
+		_cyl(node, 0.06, 2.4, Vector3(side * 0.95, 1.2, 0), Color.WHITE)
+		_cyl(node, 0.55, 0.16, Vector3(side * 0.95, 2.75, 0), Color(0.95, 0.4, 0.65), Vector3(90, 0, 0))
+		_cyl(node, 0.32, 0.18, Vector3(side * 0.95, 2.75, 0), Color.WHITE, Vector3(90, 0, 0))
+	_box(node, Vector3(2.0, 0.75, 0.14), Vector3(0, 2.05, 0), Color(0.62, 0.45, 0.98))
+	_label3d(node, "DOCE", Vector3(0, 2.05, 0.1), 0.006, Color.WHITE)
+	return node
+
+func _make_bunting() -> Node3D:
+	var node := Node3D.new()
+	var cols := [Color(0.95, 0.4, 0.5), Color(0.35, 0.85, 0.9), Color(1.0, 0.8, 0.3), Color(0.45, 0.9, 0.55)]
+	for side in [-1, 1]:
+		_cyl(node, 0.055, 2.5, Vector3(side * 0.98, 1.25, 0), Color(0.6, 0.44, 0.28))
+	for i in range(7):
+		var t := float(i) / 6.0
+		var flag := _box(node, Vector3(0.26, 0.42, 0.05), Vector3(lerpf(-0.9, 0.9, t), 2.18 - sin(t * PI) * 0.22, 0), cols[i % 4])
+		flag.rotation_degrees = Vector3(0, 0, 45)
+	_box(node, Vector3(2.05, 0.5, 0.1), Vector3(0, 1.72, 0), Color(1.0, 0.62, 0.45))
+	return node
+
+func _make_cow() -> Node3D:
+	var node := Node3D.new()
+	_rbox(node, Vector3(1.25, 1.15, 2.2), 0.28, Vector3(0, 0.95, 0), Color.WHITE, true)
+	_sphere(node, 0.34, Vector3(-0.35, 1.15, 0.75), Color(0.25, 0.22, 0.3), Vector3(1, 0.8, 0.5))
+	_sphere(node, 0.28, Vector3(0.4, 0.75, 1.02), Color(0.25, 0.22, 0.3), Vector3(1, 0.8, 0.5))
+	_rbox(node, Vector3(0.85, 0.7, 0.5), 0.2, Vector3(0, 1.05, 1.3), Color(1.0, 0.82, 0.86), true)
+	for side in [-1, 1]:
+		_sphere(node, 0.09, Vector3(side * 0.22, 1.22, 1.58), Color(0.14, 0.13, 0.22))
+		_cone(node, 0.02, 0.09, 0.34, Vector3(side * 0.5, 1.5, 1.2), Color(0.95, 0.88, 0.7), Vector3(0, 0, -side * 35))
+		for zz in [-0.75, 0.75]:
+			_cyl(node, 0.11, 0.55, Vector3(side * 0.42, 0.28, zz), Color(0.95, 0.92, 0.92))
+	return node
+
+func _make_tower() -> Node3D:
+	var node := Node3D.new()
+	var cols := [Color(0.95, 0.45, 0.55), Color(0.35, 0.85, 0.9), Color(1.0, 0.8, 0.3), Color(0.55, 0.9, 0.55), Color(0.7, 0.55, 0.98)]
+	for i in range(5):
+		_rbox(node, Vector3(1.15 - i * 0.07, 0.62, 1.15 - i * 0.07), 0.14, Vector3(sin(float(i) * 1.7) * 0.08, 0.32 + i * 0.63, 0), cols[i], true)
+	_sphere(node, 0.17, Vector3(0, 3.55, 0), Color(1.0, 0.85, 0.3))
+	return node
+
 func _make_obstacle(visual: String) -> Node3D:
 	match visual:
 		"car": return _make_car()
@@ -3234,22 +3351,41 @@ func _make_obstacle(visual: String) -> Node3D:
 		"monstro": return _make_monster()
 		"parede": return _make_wall(3)
 		"awning": return _make_awning()
+		"bolo": return _make_cake()
+		"cerca": return _make_fence()
+		"pirulito": return _make_lollipop_gate()
+		"varal": return _make_bunting()
+		"vaquinha": return _make_cow()
+		"torre": return _make_tower()
 	return _make_obra()
 
 func _collision_kind(visual: String) -> String:
 	match visual:
-		"obra", "crate", "tires", "cart", "monstro": return "barrier"
+		"obra", "crate", "tires", "cart", "monstro", "bolo", "cerca": return "barrier"
+		"vaquinha": return "car"
+		"torre": return "tall"
 		"parede": return "wall"
-		"sign", "awning": return "block"
+		"sign", "awning", "pirulito", "varal": return "block"
 		"bus": return "bus"
 	return "car"
 
 func _jump_visual() -> String:
-	var pool := ["obra", "obra", "crate", "tires", "cart", "monstro"]
+	var pool := ["obra", "crate", "tires"]
+	if distance >= 160.0: pool.append("bolo")
+	if distance >= 300.0: pool.append("cerca")
+	if distance >= 500.0: pool.append_array(["cart", "monstro"])
 	return pool[rng.randi() % pool.size()]
 
 func _slide_visual() -> String:
-	return "sign" if rng.randf() < 0.62 else "awning"
+	var pool := ["sign", "sign", "awning"]
+	if distance >= 680.0: pool.append("pirulito")
+	if distance >= 1300.0: pool.append("varal")
+	return pool[rng.randi() % pool.size()]
+
+func _dodge_visual() -> String:
+	if distance >= 2200.0 and rng.randf() < 0.35: return "torre"
+	if distance >= 850.0 and rng.randf() < 0.45: return "vaquinha"
+	return "car"
 
 func _spawn_coin(lane_i: int, x: float, y: float, z: float) -> void:
 	if _coin_mesh == null:
@@ -3505,14 +3641,14 @@ func _queue_pattern() -> void:
 		_tutorial_done = true
 		_append_pattern("tutorial")
 		return
-	if _patterns_since_breather >= 5:
+	if _patterns_since_breather >= 7:
 		_patterns_since_breather = 0
 		_append_pattern("coin_reward")
 		return
 	if _pattern_bag.is_empty():
 		match _tier():
-			0: _pattern_bag = ["single", "double_gap", "jump_wall", "slide_wall", "single", "double_gap"]
-			1: _pattern_bag = ["double_gap", "jump_wall", "slide_wall", "zigzag_cars", "car_gate", "jump_slide", "slide_jump", "bus_stop", "single"]
+			0: _pattern_bag = ["single", "double_gap", "jump_wall", "slide_wall", "double_gap", "docinho_steps", "single"]
+			1: _pattern_bag = ["double_gap", "jump_wall", "slide_wall", "zigzag_cars", "car_gate", "jump_slide", "slide_jump", "bus_stop", "docinho_steps", "pirulito_gate"]
 			2: _pattern_bag = ["double_gap", "zigzag_cars", "car_gate", "jump_slide", "slide_jump", "mixed_steps", "bus_stop", "jump_wall", "slide_wall", "pirulito_gate", "docinho_steps"]
 			3: _pattern_bag = ["zigzag_cars", "car_gate", "jump_slide", "slide_jump", "double_jump", "mixed_steps", "slalom", "narrow", "bus_stop", "pirulito_gate", "parede_bloquinhos"]
 			_: _pattern_bag = ["zigzag_cars", "car_gate", "jump_slide", "slide_jump", "double_jump", "slalom", "narrow", "pirulito_gate", "docinho_steps", "mixed_steps"]
@@ -4095,7 +4231,7 @@ func _build_menu(layer: CanvasLayer) -> void:
 	ui_name_plate.add_theme_constant_override("outline_size", 0)
 	# Folha inferior translucida com abas + JOGAR
 	ui_sheet = PanelContainer.new()
-	var sheet_style := _ui_style(Color(1.0, 0.97, 0.99, 0.88), 40, Color(1, 1, 1, 0.7), 2, 24, 18)
+	var sheet_style := _ui_style(Color(1.0, 0.97, 0.99, 0.72), 40, Color(1, 1, 1, 0.7), 2, 24, 18)
 	sheet_style.corner_radius_bottom_left = 0
 	sheet_style.corner_radius_bottom_right = 0
 	sheet_style.border_width_bottom = 0
@@ -4125,6 +4261,7 @@ func _build_menu(layer: CanvasLayer) -> void:
 		ui_tab_buttons.append(tb)
 	var content := Control.new()
 	content.custom_minimum_size = Vector2(0, 208)
+	content.clip_contents = true
 	content.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	sheet_vbox.add_child(content)
 	_build_char_page(content)
@@ -4618,9 +4755,9 @@ func _on_menu_shown() -> void:
 	# Vitrine: boneco de frente para a camera, um pouco atras, acima da folha.
 	# _start_run() ja reseta posicao/rotacao/escala, entao a corrida nao herda a pose.
 	if player:
-		player.position = Vector3(0, 1.05, -4.6)
+		player.position = Vector3(0, 0.95, -4.6) # heroi inteiro acima da folha
 		player.rotation = Vector3.ZERO
-		player.scale = Vector3.ONE * 1.08 # menu inteiro, sem corte
+		player.scale = Vector3.ONE * 1.08 # heroi inteiro no menu
 	run_time = 0.0
 	for item in items:
 		item.node.queue_free()
@@ -4668,8 +4805,8 @@ func _on_gameover_visibility_changed() -> void:
 	ui_gameover_title.text = "Novo recorde!" if is_new_record else "Fim de jogo!"
 	ui_gameover_title.add_theme_color_override("font_color", UI_GOLD if is_new_record else Color(1.0, 0.72, 0.42))
 	# Reescreve o texto que _die() colocou, agora com pontos e numeros formatados.
-	gameover_label.text = "%s correu %s m\nMoedas: %s    Pontos: %s\nRecorde: %s m" % [
-		CHARACTERS[character].name, _ui_num(int(distance)), _ui_num(coins), _ui_num(int(score)), _ui_num(best)]
+	gameover_label.text = "%s correu %s m\nMoedas: %s    Pontos: %s\nBloquinhos: %d pegos, %d sobraram\nBonus da corrida: +%s\nRecorde: %s m" % [
+		CHARACTERS[character].name, _ui_num(int(distance)), _ui_num(coins), _ui_num(int(score)), _run_blocks, blocks, _ui_num(_run_bonus), _ui_num(best)]
 	ui_revive_btn.disabled = revived
 	ui_revive_btn.text = "REVIVER (usado)" if revived else "REVIVER (1x)"
 	ui_gameover_panel.modulate.a = 0.0
@@ -5967,6 +6104,11 @@ func _build_farm_background() -> void:
 func _show_banner(text: String) -> void:
 	if not ui_banner:
 		return
+	if _banner_busy:
+		if _banner_queue.size() < 4 and not _banner_queue.has(text):
+			_banner_queue.append(text)
+		return
+	_banner_busy = true
 	ui_banner.text = text
 	ui_banner.visible = true
 	ui_banner.modulate = Color.WHITE
@@ -5976,10 +6118,14 @@ func _show_banner(text: String) -> void:
 	tw.tween_property(ui_banner, "scale", Vector2.ONE, 0.28).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	tw.tween_interval(1.1)
 	tw.tween_property(ui_banner, "modulate:a", 0.0, 0.4)
-	tw.tween_callback(func() -> void: ui_banner.visible = false)
+	tw.tween_callback(func() -> void:
+		ui_banner.visible = false
+		_banner_busy = false
+		if not _banner_queue.is_empty():
+			_show_banner(str(_banner_queue.pop_front())))
 
 const BLOCK_COLORS := [Color(0.95, 0.35, 0.42), Color(0.35, 0.88, 0.45), Color(0.62, 0.45, 0.98),
-	Color(0.3, 0.7, 0.98), Color(0.98, 0.8, 0.25), Color(0.98, 0.5, 0.75)]
+	Color(0.3, 0.7, 0.98), Color(0.2, 0.85, 0.8), Color(0.98, 0.5, 0.75)]
 var _block_meshes := {}
 
 func _spawn_block_line(lane_i: int) -> void:
